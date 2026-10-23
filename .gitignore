@@ -1,0 +1,7 @@
+.build/
+.swiftpm/
+*.dmg
+WinOnMac.app/
+.DS_Store
+*.iso
+*.qcow2

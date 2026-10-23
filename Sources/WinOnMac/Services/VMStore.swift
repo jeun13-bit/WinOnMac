@@ -1,0 +1,138 @@
+import Foundation
+import SwiftUI
+
+@MainActor
+class VMStore: ObservableObject {
+    @Published var vms: [VMConfig] = []
+    @Published var selectedVMID: UUID?
+    
+    let backend: QEMUBackendService
+    private let configFileURL: URL
+    
+    init(backend: QEMUBackendService) {
+        self.backend = backend
+        self.configFileURL = backend.baseStorageDir.appendingPathComponent("vms_config.json")
+        loadVMs()
+        
+        if vms.isEmpty {
+            createDefaultWindows11VM()
+        }
+        if selectedVMID == nil {
+            selectedVMID = vms.first?.id
+        }
+    }
+    
+    var selectedVM: VMConfig? {
+        get {
+            guard let id = selectedVMID else { return nil }
+            return vms.first(where: { $0.id == id })
+        }
+        set {
+            if let newValue = newValue, let idx = vms.firstIndex(where: { $0.id == newValue.id }) {
+                vms[idx] = newValue
+                saveVMs()
+            }
+        }
+    }
+    
+    func loadVMs() {
+        guard FileManager.default.fileExists(atPath: configFileURL.path) else { return }
+        do {
+            let data = try Data(contentsOf: configFileURL)
+            var decoded = try JSONDecoder().decode([VMConfig].self, from: data)
+            // Auto-migrate unsafe "Mac Desktop" shared folder and >4GB RAM on 16GB Macs
+            var migrated = false
+            for i in decoded.indices {
+                if let first = decoded[i].sharedFolders.first, first.name == "Mac Desktop" || first.hostPath.hasSuffix("/Desktop") {
+                    let safeShareDir = (decoded[i].vmDirectoryPath as NSString).appendingPathComponent("SharedWithWindows")
+                    try? FileManager.default.createDirectory(atPath: safeShareDir, withIntermediateDirectories: true)
+                    decoded[i].sharedFolders = [SharedFolder(name: "WinOnMac 공유폴더", hostPath: safeShareDir, readOnly: false)]
+                    migrated = true
+                }
+                if decoded[i].memoryMB > 4096 {
+                    decoded[i].memoryMB = 4096
+                    decoded[i].cpuCores = 4
+                    migrated = true
+                }
+            }
+            self.vms = decoded
+            if migrated {
+                saveVMs()
+            }
+        } catch {
+            print("Failed to load VMs config: \(error)")
+        }
+    }
+    
+    func saveVMs() {
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let data = try encoder.encode(vms)
+            try data.write(to: configFileURL)
+        } catch {
+            print("Failed to save VMs config: \(error)")
+        }
+    }
+    
+    func createDefaultWindows11VM() {
+        let vmID = UUID()
+        let vmDir = backend.baseStorageDir.appendingPathComponent(vmID.uuidString, isDirectory: true).path
+        let safeShareDir = (vmDir as NSString).appendingPathComponent("SharedWithWindows")
+        try? FileManager.default.createDirectory(atPath: safeShareDir, withIntermediateDirectories: true)
+        
+        let shared: [SharedFolder] = [
+            SharedFolder(name: "WinOnMac 공유폴더", hostPath: safeShareDir, readOnly: false)
+        ]
+        
+        let defaultVM = VMConfig(
+            id: vmID,
+            name: "Windows 11 Pro (Apple Silicon)",
+            osVersion: "Windows 11 ARM64",
+            architecture: .arm64,
+            cpuCores: 4,
+            memoryMB: 4096,
+            diskSizeGB: 64,
+            vmDirectoryPath: vmDir,
+            isoPath: nil,
+            virtioIsoPath: nil,
+            enableTPM: true,
+            enableUEFI: true,
+            enableClipboardSharing: true,
+            enableAudio: true,
+            networkMode: .sharedNAT,
+            sharedFolders: shared
+        )
+        
+        vms.append(defaultVM)
+        selectedVMID = defaultVM.id
+        saveVMs()
+    }
+    
+    func addVM(_ config: VMConfig) {
+        vms.append(config)
+        selectedVMID = config.id
+        saveVMs()
+    }
+    
+    func updateVM(_ config: VMConfig) {
+        if let idx = vms.firstIndex(where: { $0.id == config.id }) {
+            vms[idx] = config
+            saveVMs()
+        }
+    }
+    
+    func deleteVM(_ id: UUID, removeFiles: Bool = true) {
+        guard let idx = vms.firstIndex(where: { $0.id == id }) else { return }
+        let vm = vms[idx]
+        backend.stopVM(vm, force: true)
+        if removeFiles {
+            try? FileManager.default.removeItem(atPath: vm.vmDirectoryPath)
+        }
+        vms.remove(at: idx)
+        if selectedVMID == id {
+            selectedVMID = vms.first?.id
+        }
+        saveVMs()
+    }
+}
