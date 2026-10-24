@@ -105,4 +105,18 @@ struct VMConfig: Identifiable, Codable, Hashable {
     var qmpSocketPath: String {
         "/tmp/winonmac-\(id.uuidString.prefix(8))-qmp.sock"
     }
+    
+    var diskUsageBytes: Int64 {
+        (try? FileManager.default.attributesOfItem(atPath: diskImagePath)[.size] as? Int64) ?? 0
+    }
+    
+    var diskUsageGBString: String {
+        let gb = Double(diskUsageBytes) / (1024 * 1024 * 1024)
+        return String(format: "%.1f GB", gb)
+    }
+    
+    /// Automatically detects whether Windows is already installed on the virtual NVMe disk (> 1.5 GB allocated)
+    var isOSInstalled: Bool {
+        diskUsageBytes > 1_500_000_000
+    }
 }

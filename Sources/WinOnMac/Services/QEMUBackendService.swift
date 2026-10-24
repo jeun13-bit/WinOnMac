@@ -303,6 +303,9 @@ class QEMUBackendService: ObservableObject {
         copy /Y "%~dp0Mac_Window_Mode_100%%.bat" "%USERPROFILE%\\Desktop\\" >nul 2>&1
         copy /Y "%~dp0Mac_Screen_Controller_Widget.bat" "%USERPROFILE%\\Desktop\\" >nul 2>&1
         copy /Y "%~dp02_Click_Windows_Diet_Turbo_Optimizer.bat" "%USERPROFILE%\\Desktop\\" >nul 2>&1
+        copy /Y "%~dp0_guest_cmd_watcher.ps1" "%TEMP%\\_guest_cmd_watcher.ps1" >nul 2>&1
+        reg add "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" /v WinOnMacGuestAgent /t REG_SZ /d "powershell.exe -WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File \"%TEMP%\\_guest_cmd_watcher.ps1\"" /f >nul 2>&1
+        start "" powershell.exe -WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File "%TEMP%\\_guest_cmd_watcher.ps1"
         if exist "%~dp0WinOnMac_Turbo_Optimizer.ps1" (
             powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0WinOnMac_Turbo_Optimizer.ps1"
         )
@@ -422,6 +425,26 @@ class QEMUBackendService: ObservableObject {
         """
         let controllerPath = (folderPath as NSString).appendingPathComponent("Mac_Screen_Controller_Widget.bat")
         try createControllerBat.replacingOccurrences(of: "\n", with: "\r\n").write(toFile: controllerPath, atomically: true, encoding: .utf8)
+        
+        // Host-to-Guest Command Watcher (Runs silently in Windows so Mac buttons can launch Edge, Explorer, or Optimizer inside Windows!)
+        let guestWatcherPs1 = """
+        while ($true) {
+            foreach ($d in 'D','E','F','G','H') {
+                $cmdPath = "${d}:\\_win_cmd.txt"
+                if (Test-Path $cmdPath) {
+                    $cmd = (Get-Content $cmdPath -Raw).Trim()
+                    Remove-Item $cmdPath -Force -ErrorAction SilentlyContinue
+                    if ($cmd -eq "OPEN_EXPLORER") { Start-Process "explorer.exe" "${d}:\\" }
+                    elseif ($cmd -eq "OPEN_BROWSER") { Start-Process "msedge.exe" }
+                    elseif ($cmd -eq "RUN_OPTIMIZER") { Start-Process "powershell.exe" -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"${d}:\\WinOnMac_Turbo_Optimizer.ps1`"" }
+                    elseif ($cmd -eq "DISPLAY_SETTINGS") { Start-Process "ms-settings:display" }
+                }
+            }
+            Start-Sleep -Seconds 2
+        }
+        """
+        let watcherPath = (folderPath as NSString).appendingPathComponent("_guest_cmd_watcher.ps1")
+        try guestWatcherPs1.replacingOccurrences(of: "\n", with: "\r\n").write(toFile: watcherPath, atomically: true, encoding: .utf8)
     }
     
     func prepareUEFIFirmware(for config: VMConfig, forceRecreate: Bool = false) throws {
@@ -770,10 +793,13 @@ class QEMUBackendService: ObservableObject {
                     tpm.terminate()
                 }
                 self?.diagnostics.notifyVMStopped(vmID: vmID)
-                if exitCode == 0 {
+                // Exit code 0, 2 (SIGINT), 15 (SIGTERM), or 11 during QemuCocoaView exit notifier teardown (after normal guest shutdown)
+                let lastLog = (self?.vmLogs[vmID] ?? "")
+                let isShutdownTeardownSegv = (exitCode == 11 && !lastLog.contains("Error:") && !lastLog.contains("Failed to"))
+                if exitCode == 0 || exitCode == 2 || exitCode == 15 || isShutdownTeardownSegv {
                     self?.vmStatuses[vmID] = .stopped
-                    self?.appendLog(for: vmID, "가상머신이 정상 종료되었습니다 (코드: 0).")
-                    self?.diagnostics.record(vm: vmSnapshot, component: "Lifecycle", severity: .info, message: "가상머신 정상 종료 (Exit 0)")
+                    self?.appendLog(for: vmID, "가상머신이 종료되었습니다.")
+                    self?.diagnostics.record(vm: vmSnapshot, component: "Lifecycle", severity: .info, message: "가상머신 세션 종료 완료")
                 } else {
                     self?.vmStatuses[vmID] = .error
                     self?.appendLog(for: vmID, "오류: 가상머신이 비정상 종료되었습니다 (종료 코드: \(exitCode)). [실시간 모니터링 & 에러 진단] 탭을 확인하세요.")
@@ -814,8 +840,13 @@ class QEMUBackendService: ObservableObject {
             if force {
                 proc.terminate()
             } else {
-                proc.interrupt()
-                proc.terminate()
+                // Send clean QMP quit command first to avoid Cocoa NSApplication teardown race condition (SIGSEGV 11)
+                sendQMPQuit(socketPath: config.qmpSocketPath)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                    if proc.isRunning {
+                        proc.terminate()
+                    }
+                }
             }
         }
         if let tpm = tpmProcesses[config.id] {
@@ -823,6 +854,48 @@ class QEMUBackendService: ObservableObject {
         }
         diagnostics.notifyVMStopped(vmID: config.id)
         vmStatuses[config.id] = .stopped
+    }
+    
+    func sendQMPQuit(socketPath: String) {
+        guard FileManager.default.fileExists(atPath: socketPath) else { return }
+        Task.detached {
+            let cmd = #"{"execute":"qmp_capabilities"}"# + "\n" + #"{"execute":"quit"}"# + "\n"
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/nc")
+            proc.arguments = ["-U", socketPath]
+            let inPipe = Pipe()
+            proc.standardInput = inPipe
+            proc.standardOutput = Pipe()
+            proc.standardError = Pipe()
+            do {
+                try proc.run()
+                if let data = cmd.data(using: .utf8) {
+                    try? inPipe.fileHandleForWriting.write(contentsOf: data)
+                    try? inPipe.fileHandleForWriting.close()
+                }
+            } catch {}
+        }
+    }
+    
+    func sendQMPAcpiPowerdown(socketPath: String) {
+        guard FileManager.default.fileExists(atPath: socketPath) else { return }
+        Task.detached {
+            let cmd = #"{"execute":"qmp_capabilities"}"# + "\n" + #"{"execute":"system_powerdown"}"# + "\n"
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/nc")
+            proc.arguments = ["-U", socketPath]
+            let inPipe = Pipe()
+            proc.standardInput = inPipe
+            proc.standardOutput = Pipe()
+            proc.standardError = Pipe()
+            do {
+                try proc.run()
+                if let data = cmd.data(using: .utf8) {
+                    try? inPipe.fileHandleForWriting.write(contentsOf: data)
+                    try? inPipe.fileHandleForWriting.close()
+                }
+            } catch {}
+        }
     }
     
     func cleanupOrphanedQemu(for config: VMConfig) {
@@ -930,6 +1003,55 @@ class QEMUBackendService: ObservableObject {
         end tell
         """
         runAppleScript(script)
+    }
+    
+    func sendCommandToWindowsGuest(for config: VMConfig, command: String) {
+        guard let firstShare = config.sharedFolders.first else { return }
+        let cmdFile = (firstShare.hostPath as NSString).appendingPathComponent("_win_cmd.txt")
+        try? command.write(toFile: cmdFile, atomically: true, encoding: .utf8)
+        diagnostics.record(vm: config, component: "Guest-Bridge", severity: .info, message: "Windows 내부로 원격 명령 전송: \(command)")
+    }
+    
+    func compactVirtualDisk(for config: VMConfig, completion: @escaping (String) -> Void) {
+        guard runningProcesses[config.id] == nil else {
+            completion("가상머신이 꺼져 있을 때만 디스크 압축 최적화를 실행할 수 있습니다.")
+            return
+        }
+        guard let qemuImg = findExecutable("qemu-img") else {
+            completion("qemu-img 실행 파일을 찾을 수 없습니다.")
+            return
+        }
+        let diskPath = config.diskImagePath
+        let tempPath = diskPath + ".compact.qcow2"
+        Task.detached {
+            let beforeBytes = (try? FileManager.default.attributesOfItem(atPath: diskPath)[.size] as? Int64) ?? 0
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: qemuImg)
+            proc.arguments = ["convert", "-O", "qcow2", "-c", diskPath, tempPath]
+            do {
+                try proc.run()
+                proc.waitUntilExit()
+                if proc.terminationStatus == 0 && FileManager.default.fileExists(atPath: tempPath) {
+                    try? FileManager.default.removeItem(atPath: diskPath)
+                    try FileManager.default.moveItem(atPath: tempPath, toPath: diskPath)
+                    let afterBytes = (try? FileManager.default.attributesOfItem(atPath: diskPath)[.size] as? Int64) ?? 0
+                    let bGB = Double(beforeBytes) / (1024*1024*1024)
+                    let aGB = Double(afterBytes) / (1024*1024*1024)
+                    await MainActor.run {
+                        completion(String(format: "디스크 다이어트 완료! (%.1f GB → %.1f GB)", bGB, aGB))
+                    }
+                } else {
+                    try? FileManager.default.removeItem(atPath: tempPath)
+                    await MainActor.run {
+                        completion("디스크 압축 중 오류가 발생했습니다.")
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    completion("오류: \(error.localizedDescription)")
+                }
+            }
+        }
     }
     
     private func runAppleScript(_ source: String) {

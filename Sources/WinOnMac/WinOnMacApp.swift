@@ -95,15 +95,16 @@ struct ContentView: View {
     private func vmRow(for vm: VMConfig) -> some View {
         let status = backend.vmStatuses[vm.id] ?? .stopped
         let isRunning = (status == .running || status == .starting)
+        let installed = vm.isOSInstalled
         
         return HStack(spacing: 10) {
             ZStack {
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(isRunning ? Color.blue : Color.secondary.opacity(0.2))
-                    .frame(width: 32, height: 32)
-                Image(systemName: "window.ceiling")
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(isRunning ? Color.blue : (installed ? Color.indigo.opacity(0.18) : Color.orange.opacity(0.2)))
+                    .frame(width: 34, height: 34)
+                Image(systemName: isRunning ? "window.ceiling" : (installed ? "desktopcomputer" : "opticaldisc"))
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(isRunning ? .white : .primary)
+                    .foregroundStyle(isRunning ? .white : (installed ? .blue : .orange))
             }
             
             VStack(alignment: .leading, spacing: 2) {
@@ -112,15 +113,15 @@ struct ContentView: View {
                     .lineLimit(1)
                 HStack(spacing: 4) {
                     Circle()
-                        .fill(isRunning ? Color.green : Color.secondary.opacity(0.5))
+                        .fill(isRunning ? Color.green : (installed ? Color.blue.opacity(0.7) : Color.orange))
                         .frame(width: 7, height: 7)
-                    Text("\(status.rawValue) · \(vm.memoryMB / 1024)GB")
+                    Text(isRunning ? "실행 중 · \(vm.memoryMB / 1024)GB" : (installed ? "설치됨 (\(vm.diskUsageGBString))" : "OS 미설치"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
             }
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 4)
     }
 }
 
