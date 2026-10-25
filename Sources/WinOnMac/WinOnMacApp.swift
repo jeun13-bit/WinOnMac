@@ -1,14 +1,13 @@
 import SwiftUI
 
 struct ContentView: View {
-    @StateObject private var backend = QEMUBackendService()
+    @ObservedObject var backend: QEMUBackendService
     @StateObject private var store: VMStore
     @State private var showCreateWizard = false
     
-    init() {
-        let be = QEMUBackendService()
-        _backend = StateObject(wrappedValue: be)
-        _store = StateObject(wrappedValue: VMStore(backend: be))
+    init(backend: QEMUBackendService = .shared) {
+        self.backend = backend
+        _store = StateObject(wrappedValue: VMStore(backend: backend))
     }
     
     var body: some View {
@@ -175,49 +174,18 @@ struct WinOnMacApp: App {
         .windowStyle(.hiddenTitleBar)
         
         MenuBarExtra("WinOnMac", systemImage: "square.stack.3d.up.fill") {
-            Button("100% 원래 창모드로 나오기 (마우스 좌표 1:1 정렬)") {
-                let script = """
-                tell application "System Events"
-                    repeat with p in (every process whose name contains "qemu")
-                        set frontmost of p to true
-                        delay 0.1
-                        try
-                            set isFull to value of attribute "AXFullScreen" of window 1 of p
-                            if isFull is true then
-                                click menu item "Enter Fullscreen" of menu "View" of menu bar 1 of p
-                                delay 0.5
-                            end if
-                        end try
-                        try
-                            set position of window 1 of p to {100, 50}
-                        end try
-                    end repeat
-                end tell
-                """
-                let proc = Process()
-                proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-                proc.arguments = ["-e", script]
-                try? proc.run()
+            Button("100% 원래 창모드로 나오기 (1440×900 1:1 정렬)") {
+                QEMUBackendService.shared.exitFullscreenAndRestore100PercentWindow()
             }
             Button("전체화면 켜기 / 끄기") {
-                let script = """
-                tell application "System Events"
-                    repeat with p in (every process whose name contains "qemu")
-                        set frontmost of p to true
-                        delay 0.1
-                        try
-                            click menu item "Enter Fullscreen" of menu "View" of menu bar 1 of p
-                        end try
-                    end repeat
-                end tell
-                """
-                let proc = Process()
-                proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-                proc.arguments = ["-e", script]
-                try? proc.run()
+                QEMUBackendService.shared.toggleQemuFullscreen()
+            }
+            Button("⚡ Windows 초경량 다이어트 즉시 실행") {
+                QEMUBackendService.shared.activateQemuWindow()
+                QEMUBackendService.shared.guestBridge.dispatchCommand("RUN_OPTIMIZER", qmpSocketPath: GuestBridgeServer.findAnyLiveQMPSocket())
             }
             Divider()
-            Button("WinOnMac 열기") {
+            Button("WinOnMac 제어판 열기") {
                 NSApp.activate(ignoringOtherApps: true)
             }
         }
@@ -226,6 +194,7 @@ struct WinOnMacApp: App {
 
 class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        _ = QEMUBackendService.shared
         NSApp.setActivationPolicy(.regular)
         NSApp.appearance = NSAppearance(named: .darkAqua)
         NSApp.activate(ignoringOtherApps: true)

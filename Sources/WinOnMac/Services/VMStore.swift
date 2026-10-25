@@ -40,9 +40,19 @@ class VMStore: ObservableObject {
         do {
             let data = try Data(contentsOf: configFileURL)
             var decoded = try JSONDecoder().decode([VMConfig].self, from: data)
-            // Auto-migrate unsafe "Mac Desktop" shared folder and >4GB RAM on 16GB Macs
+            // Auto-migrate unsafe "Mac Desktop" shared folder, TCC Documents folder path, and >4GB RAM on 16GB Macs
             var migrated = false
             for i in decoded.indices {
+                if decoded[i].vmDirectoryPath.contains("/Documents/WinOnMac VMs/") {
+                    decoded[i].vmDirectoryPath = decoded[i].vmDirectoryPath.replacingOccurrences(of: "/Documents/WinOnMac VMs/", with: "/WinOnMac VMs/")
+                    migrated = true
+                }
+                for sIdx in decoded[i].sharedFolders.indices {
+                    if decoded[i].sharedFolders[sIdx].hostPath.contains("/Documents/WinOnMac VMs/") {
+                        decoded[i].sharedFolders[sIdx].hostPath = decoded[i].sharedFolders[sIdx].hostPath.replacingOccurrences(of: "/Documents/WinOnMac VMs/", with: "/WinOnMac VMs/")
+                        migrated = true
+                    }
+                }
                 if let first = decoded[i].sharedFolders.first, first.name == "Mac Desktop" || first.hostPath.hasSuffix("/Desktop") {
                     let safeShareDir = (decoded[i].vmDirectoryPath as NSString).appendingPathComponent("SharedWithWindows")
                     try? FileManager.default.createDirectory(atPath: safeShareDir, withIntermediateDirectories: true)

@@ -321,15 +321,25 @@ struct VMDetailView: View {
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                     .foregroundStyle(ObsidianTheme.cyanAccent)
                 Spacer()
-                Text("OS 설치 완료 모드 · 원클릭 제어")
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.45))
+                if !backend.guestBridge.lastGuestStatusMessage.isEmpty {
+                    Text(backend.guestBridge.lastGuestStatusMessage)
+                        .font(.caption.bold())
+                        .foregroundStyle(ObsidianTheme.emeraldStatus)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(ObsidianTheme.emeraldStatus.opacity(0.14))
+                        .clipShape(Capsule())
+                } else {
+                    Text("OS 설치 완료 모드 · 원클릭 실시간 제어")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.45))
+                }
             }
             
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
                 bentoCard(
                     title: "Mac ↔ Windows 공유 폴더",
-                    subtitle: "Finder에서 공유 폴더를 열어 파일을 즉시 주고받습니다",
+                    subtitle: "Finder와 Windows 탐색기 양쪽에서 공유 폴더를 즉시 엽니다",
                     badge: "SHARED DRIVE",
                     icon: "folder.badge.person.crop",
                     accent: ObsidianTheme.cyanAccent
@@ -338,11 +348,14 @@ struct VMDetailView: View {
                         try? FileManager.default.createDirectory(atPath: share.hostPath, withIntermediateDirectories: true)
                         NSWorkspace.shared.open(URL(fileURLWithPath: share.hostPath))
                     }
+                    if isRunning {
+                        backend.sendCommandToWindowsGuest(for: vm, command: "OPEN_EXPLORER")
+                    }
                 }
                 
                 bentoCard(
                     title: "100% 원래 창모드 복귀",
-                    subtitle: "전체화면 해제 및 1440×900 1:1 창 크기로 정렬합니다",
+                    subtitle: "전체화면 해제 및 1440×900 1:1 창 크기로 즉시 정렬합니다",
                     badge: "WINDOW 1:1",
                     icon: "macwindow.on.rectangle",
                     accent: ObsidianTheme.indigoAccent
@@ -362,15 +375,13 @@ struct VMDetailView: View {
                 
                 bentoCard(
                     title: "Windows 초경량 다이어트",
-                    subtitle: "불필요한 기본 앱 30종 및 애니메이션을 한 번에 걷어냅니다",
-                    badge: "TURBO DEBLOAT",
+                    subtitle: "Windows 화면 중앙에 다이어트 엔진을 띄워 앱 30종·효과를 제거합니다",
+                    badge: "LIVE TURBO",
                     icon: "bolt.shield.fill",
                     accent: ObsidianTheme.amberStatus
                 ) {
                     if isRunning {
                         backend.sendCommandToWindowsGuest(for: vm, command: "RUN_OPTIMIZER")
-                        alertMessage = "Windows 내부로 초경량 다이어트 실행 신호를 보냈습니다!"
-                        showAlert = true
                     } else if let share = vm.sharedFolders.first {
                         NSWorkspace.shared.selectFile(
                             (share.hostPath as NSString).appendingPathComponent("2_Click_Windows_Diet_Turbo_Optimizer.bat"),

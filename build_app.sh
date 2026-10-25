@@ -15,6 +15,12 @@ mkdir -p "${APP_BUNDLE}/Contents/Resources"
 
 cp "${BUILD_DIR}/${APP_NAME}" "${APP_BUNDLE}/Contents/MacOS/${APP_NAME}"
 
+if [ -f "Sources/Bridge/WinOnMacBridge.m" ]; then
+    echo "Compiling native Cocoa bridge (libWinOnMacBridge.dylib)..."
+    clang -dynamiclib -O2 -framework Cocoa "Sources/Bridge/WinOnMacBridge.m" -o "${APP_BUNDLE}/Contents/Resources/libWinOnMacBridge.dylib"
+    codesign --force --sign - "${APP_BUNDLE}/Contents/Resources/libWinOnMacBridge.dylib"
+fi
+
 if [ -f "AppIcon.icns" ]; then
     cp "AppIcon.icns" "${APP_BUNDLE}/Contents/Resources/AppIcon.icns"
 fi
@@ -37,13 +43,15 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" <<EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>1.1.0</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>2</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>WinOnMac이 Windows 가상머신 창 크기 및 전체화면 전환을 제어하기 위해 권한이 필요합니다.</string>
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsArbitraryLoads</key>
@@ -55,6 +63,10 @@ EOF
 
 # Ad-hoc code sign the bundle so Gatekeeper / macOS treats it cleanly
 codesign --force --deep --sign - "${APP_BUNDLE}"
+
+# Also install into /Applications so launching never triggers ~/Documents TCC prompts
+rm -rf "/Applications/${APP_BUNDLE}"
+cp -R "${APP_BUNDLE}" "/Applications/${APP_BUNDLE}"
 
 echo "Packaging ${APP_NAME}.dmg installer..."
 rm -rf dmg_staging "${APP_NAME}.dmg"
