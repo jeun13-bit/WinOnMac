@@ -13,12 +13,40 @@ final class GuestBridgeServer: ObservableObject {
     private var lastBootstrapCommand: String = "RUN_OPTIMIZER"
     private var lastPollTimestamp: Date = .distantPast
     
+    // Bidirectional Clipboard Sync State
+    private var clipboardTimer: Timer?
+    private var lastPasteboardChangeCount: Int = NSPasteboard.general.changeCount
+    private var latestMacClipboard: String = ""
+    private var hasPendingMacClipboardForGuest: Bool = false
+    
     weak var backend: QEMUBackendService?
     
     init(backend: QEMUBackendService) {
         self.backend = backend
         startHTTPListener()
         setupTitlebarNotificationListener()
+        startClipboardSyncMonitor()
+    }
+    
+    private func startClipboardSyncMonitor() {
+        let server = self
+        clipboardTimer = Timer.scheduledTimer(withTimeInterval: 1.2, repeats: true) { _ in
+            Task { @MainActor in
+                server.checkMacPasteboardChanges()
+            }
+        }
+    }
+    
+    private func checkMacPasteboardChanges() {
+        // Skip pasteboard polling completely when no VM is actively running
+        guard backend?.vmStatuses.values.contains(.running) == true else { return }
+        let pb = NSPasteboard.general
+        guard pb.changeCount != lastPasteboardChangeCount else { return }
+        lastPasteboardChangeCount = pb.changeCount
+        guard let str = pb.string(forType: .string), !str.isEmpty, str != latestMacClipboard else { return }
+        guard str.utf8.count <= 65536 else { return }
+        latestMacClipboard = str
+        hasPendingMacClipboardForGuest = true
     }
     
     deinit {
@@ -42,7 +70,11 @@ final class GuestBridgeServer: ObservableObject {
     
     private func handleTitlebarGuestAction(_ action: String) {
         guard let backend = backend else { return }
-        if action == "RUN_OPTIMIZER" {
+        if action == "PAUSE_VM" {
+            backend.pauseAnyActiveVM()
+        } else if action == "RESUME_VM" {
+            backend.resumeAnyActiveVM()
+        } else if action == "RUN_OPTIMIZER" {
             if let activeVMID = backend.runningProcesses.keys.first {
                 let qmpPath = "/tmp/winonmac-\(activeVMID.uuidString.prefix(8))-qmp.sock"
                 dispatchCommand("RUN_OPTIMIZER", qmpSocketPath: qmpPath)
@@ -161,9 +193,31 @@ final class GuestBridgeServer: ObservableObject {
         if path.hasPrefix("/poll") {
             lastPollTimestamp = Date()
             isAgentConnected = true
-            let cmd = pendingCommand
-            pendingCommand = "NONE"
-            return cmd
+            if pendingCommand != "NONE" {
+                let cmd = pendingCommand
+                pendingCommand = "NONE"
+                return cmd
+            } else if hasPendingMacClipboardForGuest {
+                hasPendingMacClipboardForGuest = false
+                return "SYNC_MAC_CLIP"
+            }
+            return "NONE"
+        } else if path.hasPrefix("/clip-mac") {
+            return latestMacClipboard
+        } else if path.hasPrefix("/clip-win?b64=") {
+            let b64Part = String(path.dropFirst("/clip-win?b64=".count))
+                .removingPercentEncoding ?? ""
+            if let data = Data(base64Encoded: b64Part),
+               let winText = String(data: data, encoding: .utf8),
+               !winText.isEmpty,
+               winText != latestMacClipboard {
+                latestMacClipboard = winText
+                let pb = NSPasteboard.general
+                pb.clearContents()
+                pb.setString(winText, forType: .string)
+                lastPasteboardChangeCount = pb.changeCount
+            }
+            return "OK"
         } else if path.hasPrefix("/run") || path.hasPrefix("/r") {
             lastPollTimestamp = Date()
             isAgentConnected = true
@@ -182,7 +236,7 @@ final class GuestBridgeServer: ObservableObject {
             return "OK"
         } else if path.hasPrefix("/ack") {
             if path.contains("TURBO_DONE") {
-                lastGuestStatusMessage = "✅ Windows 11 초경량 다이어트 및 최적화가 완료되었습니다!"
+                lastGuestStatusMessage = "Windows 11 초경량 다이어트 및 최적화가 완료되었습니다."
             }
             return "OK"
         }
@@ -223,10 +277,17 @@ final class GuestBridgeServer: ObservableObject {
     
     static let persistentGuestAgentScript: String = """
     $ErrorActionPreference = 'SilentlyContinue'
+    $lastWinClip = ""
     while ($true) {
         try {
             $cmd = (Invoke-RestMethod -Uri "http://10.0.2.2:18991/poll" -TimeoutSec 2).Trim()
-            if ($cmd -eq "RUN_OPTIMIZER") {
+            if ($cmd -eq "SYNC_MAC_CLIP") {
+                $macClip = Invoke-RestMethod -Uri "http://10.0.2.2:18991/clip-mac" -TimeoutSec 2
+                if ($macClip -and $macClip -ne $lastWinClip) {
+                    $lastWinClip = [string]$macClip
+                    Set-Clipboard -Value $lastWinClip
+                }
+            } elseif ($cmd -eq "RUN_OPTIMIZER") {
                 $turboPath = "$env:TEMP\\WinOnMac_Turbo_GUI.ps1"
                 Invoke-RestMethod -Uri "http://10.0.2.2:18991/turbo.ps1" -OutFile $turboPath
                 Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$turboPath`""
@@ -241,6 +302,14 @@ final class GuestBridgeServer: ObservableObject {
                 Start-Process "msedge.exe"
             } elseif ($cmd -eq "DISPLAY_SETTINGS") {
                 Start-Process "ms-settings:display"
+            }
+            
+            $curClip = Get-Clipboard -Raw
+            if ($curClip -and $curClip -ne $lastWinClip -and $curClip.Length -le 65536) {
+                $lastWinClip = $curClip
+                $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($curClip))
+                $escaped = [Uri]::EscapeDataString($b64)
+                Invoke-RestMethod -Uri "http://10.0.2.2:18991/clip-win?b64=$escaped" -TimeoutSec 2 | Out-Null
             }
         } catch {}
         Start-Sleep -Milliseconds 1200
@@ -449,6 +518,50 @@ enum QMPClient {
                 _ = read(fd, &buf, buf.count)
             }
         }
+    }
+    
+    static func queryIsPaused(socketPath: String) -> Bool {
+        guard FileManager.default.fileExists(atPath: socketPath) else { return false }
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        
+        var tv = timeval(tv_sec: 0, tv_usec: 300_000)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        
+        var addr = sockaddr_un()
+        addr.sun_family = sa_family_t(AF_UNIX)
+        let pathBytes = socketPath.utf8CString
+        guard pathBytes.count <= MemoryLayout.size(ofValue: addr.sun_path) else { return false }
+        withUnsafeMutablePointer(to: &addr.sun_path) { ptr in
+            ptr.withMemoryRebound(to: CChar.self, capacity: pathBytes.count) { dst in
+                for i in 0..<pathBytes.count {
+                    dst[i] = pathBytes[i]
+                }
+            }
+        }
+        
+        let connectRes = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        guard connectRes == 0 else { return false }
+        
+        var buf = [UInt8](repeating: 0, count: 4096)
+        _ = read(fd, &buf, buf.count)
+        
+        let caps = #"{"execute":"qmp_capabilities"}"# + "\n"
+        _ = caps.withCString { write(fd, $0, strlen($0)) }
+        _ = read(fd, &buf, buf.count)
+        
+        let q = #"{"execute":"query-status"}"# + "\n"
+        _ = q.withCString { write(fd, $0, strlen($0)) }
+        let n = read(fd, &buf, buf.count)
+        guard n > 0 else { return false }
+        let str = String(decoding: buf.prefix(n), as: UTF8.self)
+        return str.contains("\"paused\"") || str.contains("\"running\": false")
     }
     
     static func triggerGuestBootstrapViaQMP(socketPath: String) {

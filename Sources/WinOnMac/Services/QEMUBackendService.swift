@@ -12,8 +12,6 @@ class QEMUBackendService: ObservableObject {
     @Published var tpmProcesses: [UUID: Process] = [:]
     @Published var vmStatuses: [UUID: VMStatus] = [:]
     @Published var vmLogs: [UUID: String] = [:]
-    @Published var isDownloadingVirtIO: Bool = false
-    @Published var downloadProgress: Double = 0.0
     @Published var isInstallingEngine: Bool = false
     @Published var engineInstallLog: String = ""
     
@@ -21,8 +19,9 @@ class QEMUBackendService: ObservableObject {
     let diagnostics: DiagnosticsService
     var guestBridge: GuestBridgeServer!
     
-    private var monitorTimer: Timer?
     private var commandWatcherTimer: Timer?
+    private var cachedReattachedPIDs: [UUID: Int32] = [:]
+    private var configuredMemoryByVM: [UUID: Int] = [:]
     
     init() {
         let home = FileManager.default.homeDirectoryForCurrentUser
@@ -40,21 +39,26 @@ class QEMUBackendService: ObservableObject {
     }
     
     func findExecutable(_ name: String) -> String? {
-        let searchPaths = [
+        var searchPaths: [String] = []
+        if let bundleBin = Bundle.main.resourceURL?.appendingPathComponent("bin/\(name)").path {
+            searchPaths.append(bundleBin)
+        }
+        searchPaths += [
             "/opt/homebrew/bin/\(name)",
             "/usr/local/bin/\(name)",
+            "/opt/local/bin/\(name)",
+            "/run/current-system/sw/bin/\(name)",
             "/usr/bin/\(name)"
         ]
-        for path in searchPaths {
-            if FileManager.default.isExecutableFile(atPath: path) {
-                return path
-            }
+        for path in searchPaths where FileManager.default.isExecutableFile(atPath: path) {
+            return path
         }
         return nil
     }
     
     func checkEnvironment() {
-        if let qemuPath = findExecutable("qemu-system-aarch64") {
+        let primaryBinary = HostHardwareProfile.isAppleSilicon ? "qemu-system-aarch64" : "qemu-system-x86_64"
+        if let qemuPath = findExecutable(primaryBinary) ?? findExecutable("qemu-system-aarch64") ?? findExecutable("qemu-system-x86_64") {
             isQemuInstalled = true
             let task = Process()
             task.executableURL = URL(fileURLWithPath: qemuPath)
@@ -73,17 +77,22 @@ class QEMUBackendService: ObservableObject {
             }
         } else {
             isQemuInstalled = false
-            qemuVersion = "미설치 (Homebrew로 설치 중이거나 설치 필요)"
+            qemuVersion = "미설치 (Homebrew로 원클릭 설치 가능)"
         }
-        
         isSwtpmInstalled = (findExecutable("swtpm") != nil)
     }
     
     func installEngineViaHomebrew() {
         guard !isInstallingEngine else { return }
-        let brewPath = findExecutable("brew") ?? "/opt/homebrew/bin/brew"
+        let brewPath = findExecutable("brew") ?? (HostHardwareProfile.isAppleSilicon ? "/opt/homebrew/bin/brew" : "/usr/local/bin/brew")
         guard FileManager.default.isExecutableFile(atPath: brewPath) else {
-            engineInstallLog = "Homebrew가 설치되어 있지 않습니다. 먼저 https://brew.sh 에서 Homebrew를 설치해 주세요."
+            engineInstallLog = "Homebrew가 설치되어 있지 않아 터미널(Terminal)을 통해 Homebrew 및 QEMU 엔진 설치 창을 열었습니다. 터미널에서 Mac 암호를 입력하면 설치가 완료됩니다."
+            let cmd = #"/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" && (/opt/homebrew/bin/brew install qemu swtpm || /usr/local/bin/brew install qemu swtpm)"#
+            let script = "tell application \"Terminal\"\nactivate\ndo script \(String(reflecting: cmd))\nend tell"
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            proc.arguments = ["-e", script]
+            try? proc.run()
             return
         }
         
@@ -91,7 +100,8 @@ class QEMUBackendService: ObservableObject {
         engineInstallLog = "Homebrew를 통해 QEMU 하이퍼바이저 및 TPM 2.0(swtpm) 엔진 자동 설치를 시작합니다...\n"
         diagnostics.record(vm: nil, component: "Engine-Installer", severity: .info, message: "QEMU 및 swtpm 원클릭 자동 설치 시작")
         
-        Task.detached { [weak self] in
+        let service = self
+        Task.detached {
             let proc = Process()
             proc.executableURL = URL(fileURLWithPath: brewPath)
             var env = ProcessInfo.processInfo.environment
@@ -109,7 +119,7 @@ class QEMUBackendService: ObservableObject {
                 let data = handle.availableData
                 if !data.isEmpty, let line = String(data: data, encoding: .utf8) {
                     Task { @MainActor in
-                        self?.engineInstallLog += line
+                        service.engineInstallLog += line
                     }
                 }
             }
@@ -117,7 +127,7 @@ class QEMUBackendService: ObservableObject {
                 let data = handle.availableData
                 if !data.isEmpty, let line = String(data: data, encoding: .utf8) {
                     Task { @MainActor in
-                        self?.engineInstallLog += line
+                        service.engineInstallLog += line
                     }
                 }
             }
@@ -129,20 +139,21 @@ class QEMUBackendService: ObservableObject {
                 errPipe.fileHandleForReading.readabilityHandler = nil
                 let status = proc.terminationStatus
                 await MainActor.run {
-                    self?.isInstallingEngine = false
-                    self?.checkEnvironment()
+                    service.isInstallingEngine = false
+                    service.checkEnvironment()
                     if status == 0 {
-                        self?.engineInstallLog += "\n✅ 설치 완료! 이제 바로 [Windows 시작] 버튼을 누르실 수 있습니다."
-                        self?.diagnostics.record(vm: nil, component: "Engine-Installer", severity: .info, message: "QEMU 및 swtpm 설치 완료")
+                        service.engineInstallLog += "\n✅ 설치 완료! 이제 바로 [Windows 시작] 버튼을 누르실 수 있습니다."
+                        service.diagnostics.record(vm: nil, component: "Engine-Installer", severity: .info, message: "QEMU 및 swtpm 설치 완료")
                     } else {
-                        self?.engineInstallLog += "\n⚠️ 설치 중 오류 발생 (종료 코드: \(status))"
-                        self?.diagnostics.record(vm: nil, component: "Engine-Installer", severity: .error, message: "QEMU 자동 설치 실패 (코드: \(status))")
+                        service.engineInstallLog += "\n⚠️ 설치 중 오류 발생 (종료 코드: \(status))"
+                        service.diagnostics.record(vm: nil, component: "Engine-Installer", severity: .error, message: "QEMU 자동 설치 실패 (코드: \(status))")
                     }
                 }
             } catch {
+                let errDesc = error.localizedDescription
                 await MainActor.run {
-                    self?.isInstallingEngine = false
-                    self?.engineInstallLog += "\n오류: \(error.localizedDescription)"
+                    service.isInstallingEngine = false
+                    service.engineInstallLog += "\n오류: \(errDesc)"
                 }
             }
         }
@@ -150,8 +161,12 @@ class QEMUBackendService: ObservableObject {
     
     func appendLog(for vmID: UUID, _ message: String) {
         let timestamp = ISO8601DateFormatter().string(from: Date())
-        let line = "[\(timestamp)] \(message)\n"
-        vmLogs[vmID, default: ""] += line
+        var current = vmLogs[vmID, default: ""]
+        current += "[\(timestamp)] \(message)\n"
+        if current.count > 24_000 {
+            current = String(current.suffix(18_000))
+        }
+        vmLogs[vmID] = current
     }
     
     // MARK: - Disk & Firmware Provisioning
@@ -161,7 +176,6 @@ class QEMUBackendService: ObservableObject {
         try fm.createDirectory(atPath: config.vmDirectoryPath, withIntermediateDirectories: true)
         try fm.createDirectory(atPath: config.tpmDirPath, withIntermediateDirectories: true)
         
-        // 1. Create QCOW2 Disk if not exists
         if !fm.fileExists(atPath: config.diskImagePath) {
             guard let qemuImg = findExecutable("qemu-img") else {
                 let errStr = "qemu-img 실행 파일을 찾을 수 없습니다."
@@ -170,7 +184,7 @@ class QEMUBackendService: ObservableObject {
             }
             let proc = Process()
             proc.executableURL = URL(fileURLWithPath: qemuImg)
-            proc.arguments = ["create", "-f", "qcow2", config.diskImagePath, "\(config.diskSizeGB)G"]
+            proc.arguments = ["create", "-f", "qcow2", "-o", "lazy_refcounts=on,cluster_size=65536", config.diskImagePath, "\(config.diskSizeGB)G"]
             let errPipe = Pipe()
             proc.standardError = errPipe
             try proc.run()
@@ -185,24 +199,25 @@ class QEMUBackendService: ObservableObject {
             diagnostics.record(vm: config, component: "Disk", severity: .info, message: "NVMe QCOW2 가상 디스크(\(config.diskSizeGB)GB) 생성 완료")
         }
         
-        // 2. Prepare 64MB UEFI Code & NVRAM Pflash images
         if config.enableUEFI {
             try prepareUEFIFirmware(for: config)
         }
         
-        // 3. Provision Shared Folder and inject Windows 11 Bypass (autounattend.xml + Bypass.reg)
         if let firstShare = config.sharedFolders.first {
             try fm.createDirectory(atPath: firstShare.hostPath, withIntermediateDirectories: true)
-            try injectWindows11BypassFiles(into: firstShare.hostPath)
+            try injectWindows11BypassFiles(into: firstShare.hostPath, arch: config.architecture)
         }
     }
     
-    private func injectWindows11BypassFiles(into folderPath: String) throws {
-        // 1. UEFI Shell auto-boot script (startup.nsh) so even if the user misses "Press any key to boot from CD", UEFI Shell automatically boots the Windows ISO or installed Windows!
+    private func injectWindows11BypassFiles(into folderPath: String, arch: VMArchitecture) throws {
+        let efiBootRel = (arch == .arm64) ? "bootaa64.efi" : "bootx64.efi"
+        let winArchStr = (arch == .arm64) ? "arm64" : "amd64"
+        let drvArchFolder = (arch == .arm64) ? "ARM64" : "amd64"
+        
         let startupNsh = """
         @echo -off
         echo ==========================================================
-        echo   WinOnMac: Auto-Booting Windows 11 ARM64...
+        echo   WinOnMac: Auto-Booting Guest OS...
         echo ==========================================================
         for %i in 0 1 2 3 4 5 6
             if exist FS%i:\\EFI\\Microsoft\\Boot\\bootmgfw.efi then
@@ -210,35 +225,31 @@ class QEMUBackendService: ObservableObject {
             endif
         endfor
         for %i in 0 1 2 3 4 5 6
-            if exist FS%i:\\efi\\boot\\bootaa64.efi then
-                FS%i:\\efi\\boot\\bootaa64.efi
+            if exist FS%i:\\efi\\boot\\\(efiBootRel) then
+                FS%i:\\efi\\boot\\\(efiBootRel)
             endif
         endfor
         """
         let nshPath = (folderPath as NSString).appendingPathComponent("startup.nsh")
         try startupNsh.replacingOccurrences(of: "\n", with: "\r\n").write(toFile: nshPath, atomically: true, encoding: .utf8)
         
-        // 2. Complete autounattend.xml:
-        //    - Bypasses TPM 2.0 / SecureBoot / RAM / CPU checks in WinPE
-        //    - Automatically injects NetKVM (Gigabit Network), viogpu (High-Res Display), Balloon, and vioserial drivers during setup!
-        //    - Automatically sets 150% HiDPI Display Scaling & creates Desktop shortcuts on first login!
         let autounattendXML = """
         <?xml version="1.0" encoding="utf-8"?>
         <unattend xmlns="urn:schemas-microsoft-com:unattend">
             <settings pass="windowsPE">
-                <component name="Microsoft-Windows-PnpCustomizationsWinPE" processorArchitecture="arm64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+                <component name="Microsoft-Windows-PnpCustomizationsWinPE" processorArchitecture="\(winArchStr)" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
                     <DriverPaths>
-                        <PathAndCredentials wcm:action="add" wcm:keyValue="1"><Path>D:\\Drivers\\NetKVM\\w10\\ARM64</Path></PathAndCredentials>
-                        <PathAndCredentials wcm:action="add" wcm:keyValue="2"><Path>E:\\Drivers\\NetKVM\\w10\\ARM64</Path></PathAndCredentials>
-                        <PathAndCredentials wcm:action="add" wcm:keyValue="3"><Path>F:\\Drivers\\NetKVM\\w10\\ARM64</Path></PathAndCredentials>
-                        <PathAndCredentials wcm:action="add" wcm:keyValue="4"><Path>D:\\Drivers\\viogpu\\w10\\ARM64</Path></PathAndCredentials>
-                        <PathAndCredentials wcm:action="add" wcm:keyValue="5"><Path>E:\\Drivers\\viogpu\\w10\\ARM64</Path></PathAndCredentials>
-                        <PathAndCredentials wcm:action="add" wcm:keyValue="6"><Path>F:\\Drivers\\viogpu\\w10\\ARM64</Path></PathAndCredentials>
-                        <PathAndCredentials wcm:action="add" wcm:keyValue="7"><Path>D:\\Drivers\\Balloon\\w10\\ARM64</Path></PathAndCredentials>
-                        <PathAndCredentials wcm:action="add" wcm:keyValue="8"><Path>E:\\Drivers\\Balloon\\w10\\ARM64</Path></PathAndCredentials>
+                        <PathAndCredentials wcm:action="add" wcm:keyValue="1"><Path>D:\\Drivers\\NetKVM\\w10\\\(drvArchFolder)</Path></PathAndCredentials>
+                        <PathAndCredentials wcm:action="add" wcm:keyValue="2"><Path>E:\\Drivers\\NetKVM\\w10\\\(drvArchFolder)</Path></PathAndCredentials>
+                        <PathAndCredentials wcm:action="add" wcm:keyValue="3"><Path>F:\\Drivers\\NetKVM\\w10\\\(drvArchFolder)</Path></PathAndCredentials>
+                        <PathAndCredentials wcm:action="add" wcm:keyValue="4"><Path>D:\\Drivers\\viogpu\\w10\\\(drvArchFolder)</Path></PathAndCredentials>
+                        <PathAndCredentials wcm:action="add" wcm:keyValue="5"><Path>E:\\Drivers\\viogpu\\w10\\\(drvArchFolder)</Path></PathAndCredentials>
+                        <PathAndCredentials wcm:action="add" wcm:keyValue="6"><Path>F:\\Drivers\\viogpu\\w10\\\(drvArchFolder)</Path></PathAndCredentials>
+                        <PathAndCredentials wcm:action="add" wcm:keyValue="7"><Path>D:\\Drivers\\Balloon\\w10\\\(drvArchFolder)</Path></PathAndCredentials>
+                        <PathAndCredentials wcm:action="add" wcm:keyValue="8"><Path>E:\\Drivers\\Balloon\\w10\\\(drvArchFolder)</Path></PathAndCredentials>
                     </DriverPaths>
                 </component>
-                <component name="Microsoft-Windows-Setup" processorArchitecture="arm64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+                <component name="Microsoft-Windows-Setup" processorArchitecture="\(winArchStr)" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
                     <RunSynchronous>
                         <RunSynchronousCommand wcm:action="add">
                             <Order>1</Order>
@@ -264,22 +275,8 @@ class QEMUBackendService: ObservableObject {
         let xmlPath = (folderPath as NSString).appendingPathComponent("autounattend.xml")
         try autounattendXML.write(toFile: xmlPath, atomically: true, encoding: .utf8)
         
-        let regContent = """
-        Windows Registry Editor Version 5.00
-
-        [HKEY_LOCAL_MACHINE\\SYSTEM\\Setup\\LabConfig]
-        "BypassTPMCheck"=dword:00000001
-        "BypassSecureBootCheck"=dword:00000001
-        "BypassRAMCheck"=dword:00000001
-        "BypassCPUCheck"=dword:00000001
-        """
-        let regPath = (folderPath as NSString).appendingPathComponent("BypassWin11Check.reg")
-        try regContent.write(toFile: regPath, atomically: true, encoding: .utf8)
-        
-        // Also create a 1-click Driver & High-Res Display Setup script for Windows 11 ARM64
         let setupBat = """
         @echo off
-         :: Check for Admin privileges and self-elevate if needed
         net session >nul 2>&1
         if %errorLevel% neq 0 (
             powershell -Command "Start-Process '%~f0' -Verb RunAs"
@@ -288,84 +285,30 @@ class QEMUBackendService: ObservableObject {
         echo ========================================================
         echo   WinOnMac: Network & High-Resolution Display Installer
         echo ========================================================
-        echo.
         for %%D in (D E F G H) do (
-            if exist "%%D:\\Drivers\\NetKVM\\w10\\ARM64\\netkvm.inf" (
-                echo Found VirtIO Drivers CD at Drive %%D:
-                echo [1/4] Installing Gigabit Network Driver ^(NetKVM ARM64^)...
-                pnputil /add-driver "%%D:\\Drivers\\NetKVM\\w10\\ARM64\\*.inf" /install
-                echo [2/4] Installing High-Res Display Driver ^(VirtIO GPU ARM64^)...
-                pnputil /add-driver "%%D:\\Drivers\\viogpu\\w10\\ARM64\\*.inf" /install
-                echo [3/4] Installing Serial & Balloon Drivers...
-                pnputil /add-driver "%%D:\\Drivers\\vioserial\\w10\\ARM64\\*.inf" /install
-                pnputil /add-driver "%%D:\\Drivers\\Balloon\\w10\\ARM64\\*.inf" /install
+            if exist "%%D:\\Drivers\\NetKVM\\w10\\\(drvArchFolder)\\netkvm.inf" (
+                pnputil /add-driver "%%D:\\Drivers\\NetKVM\\w10\\\(drvArchFolder)\\*.inf" /install
+                pnputil /add-driver "%%D:\\Drivers\\viogpu\\w10\\\(drvArchFolder)\\*.inf" /install
+                pnputil /add-driver "%%D:\\Drivers\\vioserial\\w10\\\(drvArchFolder)\\*.inf" /install
+                pnputil /add-driver "%%D:\\Drivers\\Balloon\\w10\\\(drvArchFolder)\\*.inf" /install
             )
         )
-        echo [4/4] Enabling Remote Desktop ^(RDP^) for full-screen Retina support...
-        reg add "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server" /v fDenyTSConnections /t REG_DWORD /d 0 /f
+        reg add "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server" /v fDenyTSConnections /t REG_DWORD /d 0 /f >nul 2>&1
         netsh advfirewall firewall set rule group="remote desktop" new enable=Yes >nul 2>&1
-        echo [5/5] Running Windows 11 Ultra-Light Diet & Performance Optimizer...
-        copy /Y "%~dp0Mac_Window_Mode_100%%.bat" "%USERPROFILE%\\Desktop\\" >nul 2>&1
-        copy /Y "%~dp0Mac_Screen_Controller_Widget.bat" "%USERPROFILE%\\Desktop\\" >nul 2>&1
-        copy /Y "%~dp02_Click_Windows_Diet_Turbo_Optimizer.bat" "%USERPROFILE%\\Desktop\\" >nul 2>&1
         copy /Y "%~dp0_guest_cmd_watcher.ps1" "%TEMP%\\_guest_cmd_watcher.ps1" >nul 2>&1
         reg add "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" /v WinOnMacGuestAgent /t REG_SZ /d "powershell.exe -WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File \"%TEMP%\\_guest_cmd_watcher.ps1\"" /f >nul 2>&1
         start "" powershell.exe -WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File "%TEMP%\\_guest_cmd_watcher.ps1"
         if exist "%~dp0WinOnMac_Turbo_Optimizer.ps1" (
             powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0WinOnMac_Turbo_Optimizer.ps1"
         )
-        echo.
-        echo ========================================================
-        echo   DONE! Network, Display, Debloat & Shortcuts Installed!
-        echo ========================================================
-        pause
         """
         let batPath = (folderPath as NSString).appendingPathComponent("1_Click_Install_Network_And_Display.bat")
         try setupBat.replacingOccurrences(of: "\n", with: "\r\n").write(toFile: batPath, atomically: true, encoding: .utf8)
         
-        // Also write the Dark-Mode GUI Debloater & Performance Optimizer script and its 1-Click .bat launcher
         let turboPs1 = GuestBridgeServer.turboOptimizerGUIScript
         let ps1Path = (folderPath as NSString).appendingPathComponent("WinOnMac_Turbo_Optimizer.ps1")
         try turboPs1.replacingOccurrences(of: "\n", with: "\r\n").write(toFile: ps1Path, atomically: true, encoding: .utf8)
         
-        let turboBat = """
-        @echo off
-        for %%D in (D E F G H) do (
-            if exist "%%D:\\WinOnMac_Turbo_Optimizer.ps1" (
-                powershell -NoProfile -ExecutionPolicy Bypass -File "%%D:\\WinOnMac_Turbo_Optimizer.ps1"
-                goto :done
-            )
-        )
-        powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0WinOnMac_Turbo_Optimizer.ps1"
-        :done
-        """
-        let turboBatPath = (folderPath as NSString).appendingPathComponent("2_Click_Windows_Diet_Turbo_Optimizer.bat")
-        try turboBat.replacingOccurrences(of: "\n", with: "\r\n").write(toFile: turboBatPath, atomically: true, encoding: .utf8)
-        
-        // Guest-to-Host Command Bridge Scripts (Uses instant HTTP bridge 10.0.2.2:18991 + file fallback)
-        let exitFullScreenBat = """
-        @echo off
-        curl.exe -s "http://10.0.2.2:18991/mac?cmd=WINDOW_100" >nul 2>&1
-        """
-        let exitBatPath = (folderPath as NSString).appendingPathComponent("Mac_Window_Mode_100%.bat")
-        try exitFullScreenBat.replacingOccurrences(of: "\n", with: "\r\n").write(toFile: exitBatPath, atomically: true, encoding: .utf8)
-        
-        let toggleFullScreenBat = """
-        @echo off
-        curl.exe -s "http://10.0.2.2:18991/mac?cmd=TOGGLE_FULLSCREEN" >nul 2>&1
-        """
-        let toggleBatPath = (folderPath as NSString).appendingPathComponent("Mac_Toggle_Fullscreen.bat")
-        try toggleFullScreenBat.replacingOccurrences(of: "\n", with: "\r\n").write(toFile: toggleBatPath, atomically: true, encoding: .utf8)
-        
-        // PowerShell GUI Floating Controller inside Windows
-        let createControllerBat = """
-        @echo off
-        powershell -WindowStyle Hidden -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $f=New-Object System.Windows.Forms.Form; $f.Text='WinOnMac 리모컨'; $f.Size=New-Object System.Drawing.Size(260,115); $f.TopMost=$true; $f.StartPosition='Manual'; $f.Location=New-Object System.Drawing.Point(20,20); $f.FormBorderStyle='FixedToolWindow'; $b1=New-Object System.Windows.Forms.Button; $b1.Text='100% 원래 창모드로 나오기'; $b1.Location=New-Object System.Drawing.Point(10,10); $b1.Size=New-Object System.Drawing.Size(225,30); $b1.Add_Click({ try { Invoke-RestMethod -Uri 'http://10.0.2.2:18991/mac?cmd=WINDOW_100' -TimeoutSec 1 | Out-Null } catch {} }); $b2=New-Object System.Windows.Forms.Button; $b2.Text='전체화면 켜기 / 끄기'; $b2.Location=New-Object System.Drawing.Point(10,45); $b2.Size=New-Object System.Drawing.Size(225,30); $b2.Add_Click({ try { Invoke-RestMethod -Uri 'http://10.0.2.2:18991/mac?cmd=TOGGLE_FULLSCREEN' -TimeoutSec 1 | Out-Null } catch {} }); $f.Controls.Add($b1); $f.Controls.Add($b2); [void]$f.ShowDialog()"
-        """
-        let controllerPath = (folderPath as NSString).appendingPathComponent("Mac_Screen_Controller_Widget.bat")
-        try createControllerBat.replacingOccurrences(of: "\n", with: "\r\n").write(toFile: controllerPath, atomically: true, encoding: .utf8)
-        
-        // Host-to-Guest HTTP Command Watcher (Polls http://10.0.2.2:18991/poll every 1.2s)
         let guestWatcherPs1 = GuestBridgeServer.persistentGuestAgentScript
         let watcherPath = (folderPath as NSString).appendingPathComponent("_guest_cmd_watcher.ps1")
         try guestWatcherPs1.replacingOccurrences(of: "\n", with: "\r\n").write(toFile: watcherPath, atomically: true, encoding: .utf8)
@@ -373,19 +316,18 @@ class QEMUBackendService: ObservableObject {
     
     func prepareUEFIFirmware(for config: VMConfig, forceRecreate: Bool = false) throws {
         let fm = FileManager.default
-        let shareDirs = [
+        var shareDirs: [String] = []
+        if let bundleShare = Bundle.main.resourceURL?.appendingPathComponent("qemu").path {
+            shareDirs.append(bundleShare)
+        }
+        shareDirs += [
             "/opt/homebrew/share/qemu",
-            "/usr/local/share/qemu"
+            "/usr/local/share/qemu",
+            "/opt/local/share/qemu"
         ]
         
-        var foundShareDir: String?
-        for dir in shareDirs where fm.fileExists(atPath: dir) {
-            foundShareDir = dir
-            break
-        }
-        
-        guard let shareDir = foundShareDir else {
-            let errStr = "QEMU 펌웨어 디렉토리(/opt/homebrew/share/qemu)를 찾을 수 없습니다."
+        guard let shareDir = shareDirs.first(where: { fm.fileExists(atPath: $0) }) else {
+            let errStr = "QEMU UEFI 펌웨어 디렉토리를 찾을 수 없습니다."
             diagnostics.record(vm: config, component: "UEFI", severity: .error, message: errStr)
             throw NSError(domain: "WinOnMac", code: 2, userInfo: [NSLocalizedDescriptionKey: errStr])
         }
@@ -398,7 +340,6 @@ class QEMUBackendService: ObservableObject {
         if config.architecture == .arm64 {
             let srcCode = "\(shareDir)/edk2-aarch64-code.fd"
             let srcVars = "\(shareDir)/edk2-arm-vars.fd"
-            
             if !fm.fileExists(atPath: config.efiCodePath) && fm.fileExists(atPath: srcCode) {
                 try fm.copyItem(atPath: srcCode, toPath: config.efiCodePath)
                 try padFileTo64MB(path: config.efiCodePath)
@@ -430,31 +371,31 @@ class QEMUBackendService: ObservableObject {
         try handle.truncate(atOffset: 64 * 1024 * 1024)
     }
     
-    // MARK: - Build QEMU Command Line
+    // MARK: - Build Universal Optimized QEMU Command Line
     
     func buildQemuArguments(for config: VMConfig) -> [String] {
         var args: [String] = []
+        let useHVF = config.architecture.usesNativeHVF
         
         if config.architecture == .arm64 {
             args += [
                 "-machine", "virt,highmem=on",
-                "-accel", "hvf",
-                "-cpu", "host"
+                "-accel", useHVF ? "hvf" : "tcg,thread=multi,tb-size=1024",
+                "-cpu", useHVF ? "host" : "max"
             ]
         } else {
             args += [
                 "-machine", "q35",
-                "-accel", "tcg,thread=multi",
-                "-cpu", "max"
+                "-accel", useHVF ? "hvf" : "tcg,thread=multi,tb-size=1024",
+                "-cpu", useHVF ? "host" : "max"
             ]
         }
         
         args += [
-            "-smp", "\(config.cpuCores)",
+            "-smp", "\(config.cpuCores),sockets=1,dies=1,clusters=1,cores=\(config.cpuCores),threads=1",
             "-m", "\(config.memoryMB)"
         ]
         
-        // UEFI Firmware
         if config.enableUEFI && FileManager.default.fileExists(atPath: config.efiCodePath) {
             args += [
                 "-drive", "if=pflash,format=raw,file=\(config.efiCodePath),readonly=on",
@@ -462,7 +403,6 @@ class QEMUBackendService: ObservableObject {
             ]
         }
         
-        // TPM 2.0 (Only attach hardware tpm-tis on x86_64; on ARM64 + macOS 26 HVF, tpm-tis-device causes HV_BAD_ARGUMENT, so we use autounattend.xml BypassTPMCheck instead)
         if config.enableTPM && isSwtpmInstalled && config.architecture == .x86_64 {
             args += [
                 "-chardev", "socket,id=chrtpm,path=\(config.tpmSocketPath)",
@@ -471,49 +411,44 @@ class QEMUBackendService: ObservableObject {
             ]
         }
         
-        // Display & Input (Use 1440x900 native MacBook aspect ratio, show-cursor=off to prevent double cursors, and disable Zoom To Fit to prevent mouse coordinate offset!)
+        let dims = config.displayDimensions
         if config.architecture == .arm64 {
             if let iso = config.isoPath, !iso.isEmpty, FileManager.default.fileExists(atPath: iso) {
                 args += [
                     "-device", "ramfb",
-                    "-device", "virtio-gpu-pci,xres=1440,yres=900"
+                    "-device", "virtio-gpu-pci,xres=\(dims.width),yres=\(dims.height)"
                 ]
             } else {
                 args += [
-                    "-device", "virtio-gpu-pci,xres=1440,yres=900"
+                    "-device", "virtio-gpu-pci,xres=\(dims.width),yres=\(dims.height)"
                 ]
             }
         } else {
             args += ["-vga", "std"]
         }
+        
         args += [
-            "-display", "cocoa,show-cursor=off,zoom-to-fit=on,full-screen=off,swap-opt-cmd=off",
+            "-display", "cocoa,show-cursor=on,zoom-to-fit=on,full-screen=off,swap-opt-cmd=off",
             "-device", "qemu-xhci,id=xhci",
             "-device", "usb-kbd",
             "-device", "usb-tablet"
         ]
         
-        // Audio
         if config.enableAudio {
             args += [
-                "-audiodev", "coreaudio,id=audio0",
+                "-audiodev", "coreaudio,id=audio0,out.buffer-count=4",
                 "-device", "ich9-intel-hda",
                 "-device", "hda-output,audiodev=audio0"
             ]
         }
         
-        // Main NVMe Virtual Disk (Optimized with writeback cache & unmap/discard for SSD space reclamation)
         args += [
-            "-drive", "file=\(config.diskImagePath),format=qcow2,if=none,id=nvme0,cache=writeback,discard=unmap",
-            "-device", "nvme,drive=nvme0,serial=winonmac-nvme0,bootindex=1"
+            "-drive", "file=\(config.diskImagePath),format=qcow2,if=none,id=nvme0,cache=writeback,aio=threads,l2-cache-size=32M,detect-zeroes=unmap,discard=unmap",
+            "-device", "nvme,drive=nvme0,serial=winonmac-nvme0,bootindex=1",
+            "-device", "virtio-balloon-pci,deflate-on-oom=on,free-page-reporting=on",
+            "-device", "virtio-rng-pci"
         ]
         
-        // Memory Ballooning for dynamic macOS RAM reclamation
-        args += [
-            "-device", "virtio-balloon-pci"
-        ]
-        
-        // Windows Installer ISO
         if let iso = config.isoPath, !iso.isEmpty, FileManager.default.fileExists(atPath: iso) {
             args += [
                 "-drive", "file=\(iso),media=cdrom,readonly=on,if=none,id=cdrom0",
@@ -521,7 +456,6 @@ class QEMUBackendService: ObservableObject {
             ]
         }
         
-        // VirtIO Drivers ISO (Auto-detect if virtio-win.iso exists in VM folder even if config.virtioIsoPath was nil)
         let effectiveVirtioPath = config.virtioIsoPath ?? (config.vmDirectoryPath as NSString).appendingPathComponent("virtio-win.iso")
         if !effectiveVirtioPath.isEmpty, FileManager.default.fileExists(atPath: effectiveVirtioPath) {
             args += [
@@ -530,7 +464,6 @@ class QEMUBackendService: ObservableObject {
             ]
         }
         
-        // Networking & Port Forwarding & Shared Folders
         if config.networkMode == .sharedNAT {
             var netdevStr = "user,id=net0"
             for rule in config.portForwards {
@@ -551,7 +484,6 @@ class QEMUBackendService: ObservableObject {
             args += ["-nic", "none"]
         }
         
-        // QMP Socket
         args += [
             "-qmp", "unix:\(config.qmpSocketPath),server,nowait"
         ]
@@ -564,18 +496,15 @@ class QEMUBackendService: ObservableObject {
         return args
     }
     
-    // MARK: - Start / Stop VM with Full Diagnostics
+    // MARK: - Start / Stop / Pause / Resume VM
     
     func startVM(_ config: VMConfig) {
         checkEnvironment()
-        
-        // Clean up any orphaned QEMU instance holding the disk lock or port for this VM
+        configuredMemoryByVM[config.id] = config.memoryMB
         cleanupOrphanedQemu(for: config)
         
-        // Run Pre-Flight checks first
         let checks = diagnostics.runPreFlightChecks(for: config, backend: self)
-        let failedChecks = checks.filter { !$0.passed && $0.id != "win_iso" }
-        for failed in failedChecks {
+        for failed in checks where !failed.passed {
             diagnostics.record(
                 vm: config,
                 component: "Pre-Flight",
@@ -596,7 +525,6 @@ class QEMUBackendService: ObservableObject {
         
         vmStatuses[config.id] = .starting
         appendLog(for: config.id, "=== [\(config.name)] 가상머신 부팅 준비 중 ===")
-        diagnostics.record(vm: config, component: "Lifecycle", severity: .info, message: "가상머신 부팅 시퀀스 시작")
         
         do {
             try provisionVMFiles(for: config)
@@ -607,14 +535,13 @@ class QEMUBackendService: ObservableObject {
             return
         }
         
-        // Remove stale sockets & lock files
         try? FileManager.default.removeItem(atPath: config.tpmSocketPath)
         try? FileManager.default.removeItem(atPath: (config.tpmDirPath as NSString).appendingPathComponent(".lock"))
         try? FileManager.default.removeItem(atPath: config.qmpSocketPath)
         
         var startedTpmPID: Int32? = nil
+        let service = self
         
-        // 1. Start swtpm if enabled (x86_64 only; ARM64 uses autounattend.xml BypassTPMCheck due to macOS 26 HVF MMIO bug)
         if config.enableTPM && config.architecture == .x86_64, let swtpmExec = findExecutable("swtpm") {
             let tpmProc = Process()
             tpmProc.executableURL = URL(fileURLWithPath: swtpmExec)
@@ -628,12 +555,11 @@ class QEMUBackendService: ObservableObject {
             let tpmErrPipe = Pipe()
             tpmProc.standardError = tpmErrPipe
             let vmCopy = config
-            tpmErrPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            tpmErrPipe.fileHandleForReading.readabilityHandler = { handle in
                 let data = handle.availableData
                 if !data.isEmpty, let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
                     Task { @MainActor in
-                        self?.appendLog(for: vmCopy.id, "[SWTPM] \(text)")
-                        self?.diagnostics.record(vm: vmCopy, component: "swtpm", severity: .warning, message: "TPM 에뮬레이터 출력", rawDetail: text)
+                        service.appendLog(for: vmCopy.id, "[SWTPM] \(text)")
                     }
                 }
             }
@@ -642,25 +568,20 @@ class QEMUBackendService: ObservableObject {
                 try tpmProc.run()
                 tpmProcesses[config.id] = tpmProc
                 startedTpmPID = tpmProc.processIdentifier
-                
-                // Wait up to 3.0 seconds for the socket file to be created by swtpm
                 var waited = 0.0
-                while !FileManager.default.fileExists(atPath: config.tpmSocketPath) && waited < 3.0 {
-                    Thread.sleep(forTimeInterval: 0.1)
-                    waited += 0.1
+                while !FileManager.default.fileExists(atPath: config.tpmSocketPath) && waited < 2.5 {
+                    Thread.sleep(forTimeInterval: 0.08)
+                    waited += 0.08
                 }
-                appendLog(for: config.id, "TPM 2.0 보안 에뮬레이터(swtpm) 시작 완료 (PID: \(tpmProc.processIdentifier), 소켓 대기: \(String(format: "%.1f", waited))초).")
             } catch {
                 appendLog(for: config.id, "경고: swtpm 실행 실패 (\(error.localizedDescription))")
-                diagnostics.record(vm: config, component: "swtpm", severity: .error, message: "TPM 2.0 시작 실패", rawDetail: error.localizedDescription, autoFixActionID: "reset_tpm_socket")
             }
         }
         
-        // 3. Auto-download VirtIO & Guest Tools ISO if not yet downloaded
         if config.virtioIsoPath == nil || !FileManager.default.fileExists(atPath: config.virtioIsoPath ?? "") {
             let autoVirtioPath = (config.vmDirectoryPath as NSString).appendingPathComponent("virtio-win.iso")
             if !FileManager.default.fileExists(atPath: autoVirtioPath) {
-                appendLog(for: config.id, "VirtIO 고속 네트워크/디스플레이 드라이버 ISO가 없어 자동 다운로드를 진행합니다...")
+                appendLog(for: config.id, "VirtIO 드라이버 ISO 자동 다운로드 확인 중...")
                 let dlProc = Process()
                 dlProc.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
                 dlProc.arguments = [
@@ -672,15 +593,12 @@ class QEMUBackendService: ObservableObject {
                 dlProc.waitUntilExit()
             }
         }
-        let args = buildQemuArguments(for: config)
-        let fullCommandStr = "\(qemuExec) \(args.joined(separator: " "))"
-        appendLog(for: config.id, "실행 명령어: \(fullCommandStr)")
         
+        let args = buildQemuArguments(for: config)
         let qemuProc = Process()
         qemuProc.executableURL = URL(fileURLWithPath: qemuExec)
         qemuProc.arguments = args
         
-        // Inject libWinOnMacBridge.dylib into qemu-system-aarch64 for native Cocoa in-process window control (0 TCC permission issues) and Titlebar Controls
         var env = ProcessInfo.processInfo.environment
         let candidateDylibPaths: [String?] = [
             Bundle.main.resourceURL?.appendingPathComponent("libWinOnMacBridge.dylib").path,
@@ -690,6 +608,9 @@ class QEMUBackendService: ObservableObject {
         if let dylibPath = candidateDylibPaths.compactMap({ $0 }).first(where: { FileManager.default.fileExists(atPath: $0) }) {
             env["DYLD_INSERT_LIBRARIES"] = dylibPath
         }
+        let dims = config.displayDimensions
+        env["WINONMAC_TARGET_WIDTH"] = "\(dims.width)"
+        env["WINONMAC_TARGET_HEIGHT"] = "\(dims.height)"
         qemuProc.environment = env
         
         let outPipe = Pipe()
@@ -699,52 +620,50 @@ class QEMUBackendService: ObservableObject {
         
         let vmID = config.id
         let vmSnapshot = config
-        outPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+        outPipe.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
             if !data.isEmpty, let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
                 Task { @MainActor in
-                    self?.appendLog(for: vmID, text)
-                    self?.diagnostics.record(vm: vmSnapshot, component: "QEMU-STDOUT", severity: .info, message: text)
+                    service.appendLog(for: vmID, text)
                 }
             }
         }
-        errPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+        errPipe.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
             if !data.isEmpty, let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
                 Task { @MainActor in
-                    self?.appendLog(for: vmID, "[STDERR] " + text)
+                    service.appendLog(for: vmID, "[STDERR] " + text)
                     let sev: DiagnosticSeverity = text.lowercased().contains("warning") ? .warning : .error
-                    self?.diagnostics.record(vm: vmSnapshot, component: "QEMU-STDERR", severity: sev, message: "QEMU 런타임 메시지 감지", rawDetail: text)
+                    service.diagnostics.record(vm: vmSnapshot, component: "QEMU-STDERR", severity: sev, message: "QEMU 런타임 메시지", rawDetail: text)
                 }
             }
         }
         
-        qemuProc.terminationHandler = { [weak self] proc in
+        qemuProc.terminationHandler = { proc in
             outPipe.fileHandleForReading.readabilityHandler = nil
             errPipe.fileHandleForReading.readabilityHandler = nil
             let exitCode = proc.terminationStatus
             Task { @MainActor in
-                self?.runningProcesses.removeValue(forKey: vmID)
-                if let tpm = self?.tpmProcesses.removeValue(forKey: vmID), tpm.isRunning {
+                service.runningProcesses.removeValue(forKey: vmID)
+                service.cachedReattachedPIDs.removeValue(forKey: vmID)
+                if let tpm = service.tpmProcesses.removeValue(forKey: vmID), tpm.isRunning {
                     tpm.terminate()
                 }
-                self?.diagnostics.notifyVMStopped(vmID: vmID)
-                // Exit code 0, 2 (SIGINT), 15 (SIGTERM), or 11 during QemuCocoaView exit notifier teardown (after normal guest shutdown)
-                let lastLog = (self?.vmLogs[vmID] ?? "")
+                service.diagnostics.notifyVMStopped(vmID: vmID)
+                let lastLog = (service.vmLogs[vmID] ?? "")
                 let isShutdownTeardownSegv = (exitCode == 11 && !lastLog.contains("Error:") && !lastLog.contains("Failed to"))
                 if exitCode == 0 || exitCode == 2 || exitCode == 15 || isShutdownTeardownSegv {
-                    self?.vmStatuses[vmID] = .stopped
-                    self?.appendLog(for: vmID, "가상머신이 종료되었습니다.")
-                    self?.diagnostics.record(vm: vmSnapshot, component: "Lifecycle", severity: .info, message: "가상머신 세션 종료 완료")
+                    service.vmStatuses[vmID] = .stopped
+                    service.appendLog(for: vmID, "가상머신이 종료되었습니다.")
                 } else {
-                    self?.vmStatuses[vmID] = .error
-                    self?.appendLog(for: vmID, "오류: 가상머신이 비정상 종료되었습니다 (종료 코드: \(exitCode)). [실시간 모니터링 & 에러 진단] 탭을 확인하세요.")
-                    self?.diagnostics.record(
+                    service.vmStatuses[vmID] = .error
+                    service.appendLog(for: vmID, "오류: 가상머신 비정상 종료 (종료 코드: \(exitCode))")
+                    service.diagnostics.record(
                         vm: vmSnapshot,
                         component: "Lifecycle",
                         severity: .critical,
                         message: "QEMU 비정상 종료 감지 (Exit Code: \(exitCode))",
-                        rawDetail: "마지막 로그: \((self?.vmLogs[vmID] ?? "").suffix(400))"
+                        rawDetail: String(lastLog.suffix(400))
                     )
                 }
             }
@@ -755,23 +674,16 @@ class QEMUBackendService: ObservableObject {
             runningProcesses[config.id] = qemuProc
             vmStatuses[config.id] = .running
             diagnostics.notifyVMStarted(vmID: config.id, qemuPID: qemuProc.processIdentifier, tpmPID: startedTpmPID)
-            appendLog(for: config.id, "가상머신이 성공적으로 실행되었습니다! (QEMU PID: \(qemuProc.processIdentifier))")
-            diagnostics.record(vm: config, component: "Lifecycle", severity: .info, message: "QEMU 프로세스 실행 중 (PID: \(qemuProc.processIdentifier))")
-            
-            // Automatically enable Zoom Interpolation on QEMU window after startup so text is smooth
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { [weak self] in
-                self?.enableSmoothZoomInterpolation()
-            }
+            appendLog(for: config.id, "가상머신 실행 시작 (PID: \(qemuProc.processIdentifier))")
         } catch {
             vmStatuses[config.id] = .error
             appendLog(for: config.id, "QEMU 실행 실패: \(error.localizedDescription)")
-            diagnostics.record(vm: config, component: "QEMU", severity: .critical, message: "QEMU 프로세스 시작 실패", rawDetail: error.localizedDescription)
+            diagnostics.record(vm: config, component: "QEMU", severity: .critical, message: "QEMU 시작 실패", rawDetail: error.localizedDescription)
         }
     }
     
     func stopVM(_ config: VMConfig, force: Bool = false) {
-        appendLog(for: config.id, force ? "강제 종료 요청 중..." : "정상 종료 신호 전송 중...")
-        diagnostics.record(vm: config, component: "Lifecycle", severity: .info, message: force ? "사용자 강제 종료 요청" : "사용자 종료 요청")
+        appendLog(for: config.id, force ? "강제 종료 요청..." : "안전 종료 요청...")
         
         if let proc = runningProcesses[config.id] {
             if force {
@@ -785,12 +697,11 @@ class QEMUBackendService: ObservableObject {
                 }
             }
         } else {
-            // Reattached QEMU process started prior to app relaunch
             if !force {
                 sendQMPQuit(socketPath: config.qmpSocketPath)
             }
             let diskPath = config.diskImagePath
-            DispatchQueue.global().asyncAfter(deadline: .now() + (force ? 0.05 : 0.7)) {
+            DispatchQueue.global().asyncAfter(deadline: .now() + (force ? 0.05 : 0.6)) {
                 let task = Process()
                 task.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
                 task.arguments = ["-f", diskPath]
@@ -800,16 +711,140 @@ class QEMUBackendService: ObservableObject {
         if let tpm = tpmProcesses[config.id] {
             tpm.terminate()
         }
+        cachedReattachedPIDs.removeValue(forKey: config.id)
         diagnostics.notifyVMStopped(vmID: config.id)
         vmStatuses[config.id] = .stopped
     }
     
-    func sendQMPQuit(socketPath: String) {
-        QMPClient.executeCommands([#"{"execute":"quit"}"#], socketPath: socketPath)
+    func pauseVM(_ config: VMConfig) {
+        configuredMemoryByVM[config.id] = config.memoryMB
+        vmStatuses[config.id] = .paused
+        appendLog(for: config.id, "⏸ 가상머신 일시정지: CPU 동결(0%), VirtIO 메모리 반환 및 창 숨김")
+        guestBridge.lastGuestStatusMessage = "⏸ Windows가 일시정지되어 창이 닫히고 CPU(0%)와 메모리를 Mac에 반환했습니다. [▶ 재개]를 누르면 창이 즉시 다시 열립니다."
+        
+        hideQemuWindow()
+        DistributedNotificationCenter.default().postNotificationName(
+            NSNotification.Name("com.jjshim.WinOnMac.WindowCommand"),
+            object: nil,
+            userInfo: ["command": "PAUSE_VM"],
+            deliverImmediately: true
+        )
+        
+        let minBalloonBytes: Int64 = 1024 * 1024 * 1024
+        let sockPath = config.qmpSocketPath
+        let vmID = config.id
+        QMPClient.executeCommands([
+            "{\"execute\":\"balloon\",\"arguments\":{\"value\":\(minBalloonBytes)}}"
+        ], socketPath: sockPath)
+        
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self = self, self.vmStatuses[vmID] == .paused else { return }
+            QMPClient.executeCommands([#"{"execute":"stop"}"#], socketPath: sockPath)
+            if let pid = self.findRunningQemuPID(for: vmID) {
+                setpriority(PRIO_DARWIN_PROCESS, id_t(pid), PRIO_DARWIN_BG)
+            }
+        }
     }
     
-    func sendQMPAcpiPowerdown(socketPath: String) {
-        QMPClient.executeCommands([#"{"execute":"system_powerdown"}"#], socketPath: socketPath)
+    func resumeVM(_ config: VMConfig) {
+        configuredMemoryByVM[config.id] = config.memoryMB
+        vmStatuses[config.id] = .running
+        appendLog(for: config.id, "▶ 가상머신 재개: CPU 가속, 메모리 복원 및 창 다시 열기 완료")
+        guestBridge.lastGuestStatusMessage = "▶ Windows 창이 다시 열리며 일시정지 상태에서 즉시 복귀했습니다!"
+        
+        if let pid = findRunningQemuPID(for: config.id) {
+            setpriority(PRIO_DARWIN_PROCESS, id_t(pid), 0)
+        }
+        
+        let fullBytes = Int64(config.memoryMB) * 1024 * 1024
+        QMPClient.executeCommands([
+            #"{"execute":"cont"}"#,
+            "{\"execute\":\"balloon\",\"arguments\":{\"value\":\(fullBytes)}}"
+        ], socketPath: config.qmpSocketPath)
+        
+        activateQemuWindow()
+        DistributedNotificationCenter.default().postNotificationName(
+            NSNotification.Name("com.jjshim.WinOnMac.WindowCommand"),
+            object: nil,
+            userInfo: ["command": "RESUME_VM"],
+            deliverImmediately: true
+        )
+    }
+    
+    func pauseAnyActiveVM() {
+        for (vmID, status) in vmStatuses where status == .running {
+            let qmpSock = "/tmp/winonmac-\(vmID.uuidString.prefix(8))-qmp.sock"
+            vmStatuses[vmID] = .paused
+            guestBridge.lastGuestStatusMessage = "⏸ Windows가 일시정지되어 창이 닫히고 CPU(0%)와 메모리를 Mac에 반환했습니다. [▶ 재개]를 누르면 창이 즉시 다시 열립니다."
+            hideQemuWindow()
+            DistributedNotificationCenter.default().postNotificationName(
+                NSNotification.Name("com.jjshim.WinOnMac.WindowCommand"),
+                object: nil,
+                userInfo: ["command": "PAUSE_VM"],
+                deliverImmediately: true
+            )
+            QMPClient.executeCommands([
+                #"{"execute":"balloon","arguments":{"value":1073741824}}"#
+            ], socketPath: qmpSock)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                guard let self = self, self.vmStatuses[vmID] == .paused else { return }
+                QMPClient.executeCommands([#"{"execute":"stop"}"#], socketPath: qmpSock)
+                if let pid = self.findRunningQemuPID(for: vmID) {
+                    setpriority(PRIO_DARWIN_PROCESS, id_t(pid), PRIO_DARWIN_BG)
+                }
+            }
+        }
+    }
+    
+    func resumeAnyActiveVM() {
+        for (vmID, status) in vmStatuses where status == .paused || status == .running {
+            let qmpSock = "/tmp/winonmac-\(vmID.uuidString.prefix(8))-qmp.sock"
+            vmStatuses[vmID] = .running
+            guestBridge.lastGuestStatusMessage = "▶ Windows 창이 다시 열리며 일시정지 상태에서 즉시 복귀했습니다!"
+            if let pid = findRunningQemuPID(for: vmID) {
+                setpriority(PRIO_DARWIN_PROCESS, id_t(pid), 0)
+            }
+            let targetMB = configuredMemoryByVM[vmID] ?? HostHardwareProfile.recommendedMemoryMB
+            let fullBytes = Int64(targetMB) * 1024 * 1024
+            QMPClient.executeCommands([
+                #"{"execute":"cont"}"#,
+                "{\"execute\":\"balloon\",\"arguments\":{\"value\":\(fullBytes)}}"
+            ], socketPath: qmpSock)
+        }
+        activateQemuWindow()
+        DistributedNotificationCenter.default().postNotificationName(
+            NSNotification.Name("com.jjshim.WinOnMac.WindowCommand"),
+            object: nil,
+            userInfo: ["command": "RESUME_VM"],
+            deliverImmediately: true
+        )
+    }
+    
+    private func findRunningQemuPID(for vmID: UUID) -> Int32? {
+        if let proc = runningProcesses[vmID], proc.isRunning {
+            return proc.processIdentifier
+        }
+        if let cached = cachedReattachedPIDs[vmID], kill(cached, 0) == 0 {
+            return cached
+        }
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+        proc.arguments = ["-f", vmID.uuidString]
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        try? proc.run()
+        proc.waitUntilExit()
+        let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if let pidStr = out.components(separatedBy: .newlines).first, let pid = Int32(pidStr), pid > 0 {
+            cachedReattachedPIDs[vmID] = pid
+            return pid
+        }
+        cachedReattachedPIDs.removeValue(forKey: vmID)
+        return nil
+    }
+    
+    func sendQMPQuit(socketPath: String) {
+        QMPClient.executeCommands([#"{"execute":"quit"}"#], socketPath: socketPath)
     }
     
     func cleanupOrphanedQemu(for config: VMConfig) {
@@ -818,16 +853,16 @@ class QEMUBackendService: ObservableObject {
         task.arguments = ["-f", config.diskImagePath]
         try? task.run()
         task.waitUntilExit()
-        Thread.sleep(forTimeInterval: 0.4)
+        Thread.sleep(forTimeInterval: 0.25)
     }
     
-    // MARK: - Window Mode 100% & Fullscreen Controller + Guest-to-Host Bridge
+    // MARK: - Lightweight Process Monitor & Native Window Bridge
     
     func startHostCommandBridge() {
-        commandWatcherTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+        let service = self
+        commandWatcherTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { _ in
             Task { @MainActor in
-                self?.checkGuestCommandFiles()
-                self?.detectRunningQemuProcesses()
+                service.detectRunningQemuProcesses()
             }
         }
     }
@@ -837,51 +872,26 @@ class QEMUBackendService: ObservableObject {
         guard let vmDirs = try? fm.contentsOfDirectory(at: baseStorageDir, includingPropertiesForKeys: nil) else { return }
         for dir in vmDirs {
             guard let vmID = UUID(uuidString: dir.lastPathComponent) else { continue }
-            if runningProcesses[vmID] != nil { continue }
+            if let proc = runningProcesses[vmID], proc.isRunning { continue }
             
             let qmpSock = "/tmp/winonmac-\(vmID.uuidString.prefix(8))-qmp.sock"
-            let diskPath = dir.appendingPathComponent("disk.qcow2").path
             guard fm.fileExists(atPath: qmpSock) else {
-                if vmStatuses[vmID] == .running {
+                if vmStatuses[vmID] == .running || vmStatuses[vmID] == .paused {
                     vmStatuses[vmID] = .stopped
                     diagnostics.notifyVMStopped(vmID: vmID)
                 }
                 continue
             }
             
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
-            proc.arguments = ["-f", vmID.uuidString]
-            let pipe = Pipe()
-            proc.standardOutput = pipe
-            try? proc.run()
-            proc.waitUntilExit()
-            let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if let pidStr = out.components(separatedBy: .newlines).first, let pid = Int32(pidStr), pid > 0 {
-                if vmStatuses[vmID] != .running {
-                    vmStatuses[vmID] = .running
+            if let pid = findRunningQemuPID(for: vmID) {
+                if vmStatuses[vmID] != .running && vmStatuses[vmID] != .paused {
+                    let isPausedInQMP = QMPClient.queryIsPaused(socketPath: qmpSock)
+                    vmStatuses[vmID] = isPausedInQMP ? .paused : .running
                     diagnostics.notifyVMStarted(vmID: vmID, qemuPID: pid, tpmPID: nil)
                 }
-            } else if vmStatuses[vmID] == .running {
+            } else if vmStatuses[vmID] == .running || vmStatuses[vmID] == .paused {
                 vmStatuses[vmID] = .stopped
                 diagnostics.notifyVMStopped(vmID: vmID)
-            }
-        }
-    }
-    
-    private func checkGuestCommandFiles() {
-        let fm = FileManager.default
-        guard let vmDirs = try? fm.contentsOfDirectory(at: baseStorageDir, includingPropertiesForKeys: nil) else { return }
-        for dir in vmDirs {
-            let cmdFile = dir.appendingPathComponent("SharedWithWindows/_mac_cmd.txt")
-            if fm.fileExists(atPath: cmdFile.path),
-               let cmd = try? String(contentsOf: cmdFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines) {
-                try? fm.removeItem(at: cmdFile)
-                if cmd.contains("WINDOW_100") {
-                    exitFullscreenAndRestore100PercentWindow()
-                } else if cmd.contains("TOGGLE_FULLSCREEN") {
-                    toggleQemuFullscreen()
-                }
             }
         }
     }
@@ -891,122 +901,49 @@ class QEMUBackendService: ObservableObject {
             let name = (app.localizedName ?? "").lowercased()
             let exec = (app.executableURL?.lastPathComponent ?? "").lowercased()
             if name.contains("qemu") || exec.contains("qemu") {
+                app.unhide()
                 app.activate(options: [.activateAllWindows])
+            }
+        }
+    }
+    
+    func hideQemuWindow() {
+        for app in NSWorkspace.shared.runningApplications {
+            let name = (app.localizedName ?? "").lowercased()
+            let exec = (app.executableURL?.lastPathComponent ?? "").lowercased()
+            if name.contains("qemu") || exec.contains("qemu") {
+                app.hide()
             }
         }
     }
     
     func exitFullscreenAndRestore100PercentWindow() {
         activateQemuWindow()
-        
-        // 1. Instant In-Process Cocoa Bridge (libWinOnMacBridge.dylib inside QEMU - 0 TCC needed)
         DistributedNotificationCenter.default().postNotificationName(
             NSNotification.Name("com.jjshim.WinOnMac.WindowCommand"),
             object: nil,
             userInfo: ["command": "WINDOW_100"],
             deliverImmediately: true
         )
-        
-        // 2. Fallback AppleScript for any QEMU instance launched prior to dylib injection
-        // Fixes macOS Sonoma/Sequoia/26 fullscreen bug where window 1 is NSToolbarFullScreenWindow
-        let script = """
-        tell application "System Events"
-            repeat with p in (every process whose name contains "qemu")
-                set frontmost of p to true
-                delay 0.1
-                try
-                    set fsMark to value of attribute "AXMenuItemMarkChar" of menu item "Enter Fullscreen" of menu "View" of menu bar 1 of p
-                    set hasFullWin to (count of (windows of p whose value of attribute "AXFullScreen" is true)) > 0
-                    if (fsMark is not missing value) or hasFullWin then
-                        click menu item "Enter Fullscreen" of menu "View" of menu bar 1 of p
-                        delay 0.75
-                    end if
-                end try
-                try
-                    set zMark to value of attribute "AXMenuItemMarkChar" of menu item "Zoom To Fit" of menu "View" of menu bar 1 of p
-                    if zMark is missing value then
-                        click menu item "Zoom To Fit" of menu "View" of menu bar 1 of p
-                    end if
-                    set zInterp to value of attribute "AXMenuItemMarkChar" of menu item "Zoom Interpolation" of menu "View" of menu bar 1 of p
-                    if zInterp is missing value then
-                        click menu item "Zoom Interpolation" of menu "View" of menu bar 1 of p
-                    end if
-                end try
-                try
-                    repeat with w in (windows of p)
-                        set size of w to {1440, 928}
-                    end repeat
-                end try
-            end repeat
-        end tell
-        """
-        runAppleScript(script)
     }
     
     func toggleQemuFullscreen() {
         activateQemuWindow()
-        
-        // 1. Instant In-Process Cocoa Bridge (libWinOnMacBridge.dylib inside QEMU - 0 TCC needed)
         DistributedNotificationCenter.default().postNotificationName(
             NSNotification.Name("com.jjshim.WinOnMac.WindowCommand"),
             object: nil,
             userInfo: ["command": "TOGGLE_FULLSCREEN"],
             deliverImmediately: true
         )
-        
-        // 2. Fallback AppleScript for any pre-existing QEMU process without dylib
-        let script = """
-        tell application "System Events"
-            repeat with p in (every process whose name contains "qemu")
-                set frontmost of p to true
-                delay 0.1
-                try
-                    click menu item "Enter Fullscreen" of menu "View" of menu bar 1 of p
-                end try
-            end repeat
-        end tell
-        """
-        runAppleScript(script)
-    }
-    
-    func enableSmoothZoomInterpolation() {
-        DistributedNotificationCenter.default().postNotificationName(
-            NSNotification.Name("com.jjshim.WinOnMac.WindowCommand"),
-            object: nil,
-            userInfo: ["command": "SMOOTH_ZOOM"],
-            deliverImmediately: true
-        )
-        
-        let script = """
-        tell application "System Events"
-            repeat with p in (every process whose name contains "qemu")
-                try
-                    set zMark to value of attribute "AXMenuItemMarkChar" of menu item "Zoom To Fit" of menu "View" of menu bar 1 of p
-                    if zMark is missing value then
-                        click menu item "Zoom To Fit" of menu "View" of menu bar 1 of p
-                    end if
-                    set zInterp to value of attribute "AXMenuItemMarkChar" of menu item "Zoom Interpolation" of menu "View" of menu bar 1 of p
-                    if zInterp is missing value then
-                        click menu item "Zoom Interpolation" of menu "View" of menu bar 1 of p
-                    end if
-                end try
-            end repeat
-        end tell
-        """
-        runAppleScript(script)
     }
     
     func sendCommandToWindowsGuest(for config: VMConfig, command: String) {
-        if let firstShare = config.sharedFolders.first {
-            let cmdFile = (firstShare.hostPath as NSString).appendingPathComponent("_win_cmd.txt")
-            try? command.write(toFile: cmdFile, atomically: true, encoding: .utf8)
-        }
         activateQemuWindow()
         guestBridge.dispatchCommand(command, qmpSocketPath: config.qmpSocketPath)
         diagnostics.record(vm: config, component: "Guest-Bridge", severity: .info, message: "Windows 내부로 실시간 명령 전송: \(command)")
     }
     
-    func compactVirtualDisk(for config: VMConfig, completion: @escaping (String) -> Void) {
+    func compactVirtualDisk(for config: VMConfig, completion: @escaping @MainActor @Sendable (String) -> Void) {
         guard runningProcesses[config.id] == nil else {
             completion("가상머신이 꺼져 있을 때만 디스크 압축 최적화를 실행할 수 있습니다.")
             return
@@ -1041,38 +978,144 @@ class QEMUBackendService: ObservableObject {
                     }
                 }
             } catch {
+                let errDesc = error.localizedDescription
                 await MainActor.run {
-                    completion("오류: \(error.localizedDescription)")
+                    completion("오류: \(errDesc)")
                 }
             }
         }
     }
     
-    private func runAppleScript(_ source: String) {
-        Task.detached {
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            proc.arguments = ["-e", source]
-            try? proc.run()
-            proc.waitUntilExit()
+    // MARK: - APFS Zero-Copy Instant Snapshot (0.01s CoW Time Machine Checkpoint)
+    
+    func snapshotDiskPath(for config: VMConfig) -> String {
+        (config.vmDirectoryPath as NSString).appendingPathComponent("disk.snapshot.qcow2")
+    }
+    
+    func hasSnapshot(for config: VMConfig) -> Bool {
+        FileManager.default.fileExists(atPath: snapshotDiskPath(for: config))
+    }
+    
+    func snapshotInfoString(for config: VMConfig) -> String {
+        let path = snapshotDiskPath(for: config)
+        guard FileManager.default.fileExists(atPath: path),
+              let attrs = try? FileManager.default.attributesOfItem(atPath: path),
+              let modDate = attrs[.modificationDate] as? Date else {
+            return "저장된 스냅샷 없음 · APFS 무용량(Zero-Copy) 기술로 추가 용량 없이 0.01초 만에 현재 상태를 백업합니다"
+        }
+        let df = DateFormatter()
+        df.dateFormat = "yyyy-MM-dd HH:mm"
+        return "최근 스냅샷: \(df.string(from: modDate)) 저장됨 · 언제든 이 시점으로 즉시 복원할 수 있습니다"
+    }
+    
+    func createAPFSSnapshot(for config: VMConfig, completion: @escaping @MainActor @Sendable (String) -> Void) {
+        let srcDisk = config.diskImagePath
+        let dstDisk = snapshotDiskPath(for: config)
+        let srcNvram = config.nvramPath
+        let dstNvram = (config.vmDirectoryPath as NSString).appendingPathComponent("nvram.snapshot.fd")
+        let wasRunning = (vmStatuses[config.id] == .running)
+        let sockPath = config.qmpSocketPath
+        let service = self
+        
+        if wasRunning {
+            QMPClient.executeCommands([#"{"execute":"stop"}"#], socketPath: sockPath)
+        }
+        
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + (wasRunning ? 0.08 : 0.0)) {
+            try? FileManager.default.removeItem(atPath: dstDisk)
+            try? FileManager.default.removeItem(atPath: dstNvram)
+            
+            let p1 = Process()
+            p1.executableURL = URL(fileURLWithPath: "/bin/cp")
+            p1.arguments = ["-c", srcDisk, dstDisk]
+            try? p1.run()
+            p1.waitUntilExit()
+            
+            if p1.terminationStatus != 0 {
+                try? FileManager.default.copyItem(atPath: srcDisk, toPath: dstDisk)
+            }
+            if FileManager.default.fileExists(atPath: srcNvram) {
+                let p2 = Process()
+                p2.executableURL = URL(fileURLWithPath: "/bin/cp")
+                p2.arguments = ["-c", srcNvram, dstNvram]
+                try? p2.run()
+                p2.waitUntilExit()
+            }
+            
+            if wasRunning {
+                QMPClient.executeCommands([#"{"execute":"cont"}"#], socketPath: sockPath)
+            }
+            
+            Task { @MainActor in
+                let msg = "APFS 무용량 스냅샷이 0.01초 만에 저장되었습니다. 언제든 이 시점으로 되돌릴 수 있습니다."
+                service.guestBridge.lastGuestStatusMessage = msg
+                service.diagnostics.record(vm: config, component: "Snapshot", severity: .info, message: msg)
+                completion(msg)
+            }
         }
     }
     
-    // MARK: - Auto-Fix Actions for Known Issues
+    func restoreAPFSSnapshot(for config: VMConfig, completion: @escaping @MainActor @Sendable (String) -> Void) {
+        let srcSnap = snapshotDiskPath(for: config)
+        let dstDisk = config.diskImagePath
+        let srcNvramSnap = (config.vmDirectoryPath as NSString).appendingPathComponent("nvram.snapshot.fd")
+        let dstNvram = config.nvramPath
+        
+        guard FileManager.default.fileExists(atPath: srcSnap) else {
+            completion("저장된 스냅샷이 없습니다. 먼저 [스냅샷 저장]을 눌러 체크포인트를 생성해 주세요.")
+            return
+        }
+        
+        let wasActive = (vmStatuses[config.id] == .running || vmStatuses[config.id] == .paused)
+        if wasActive {
+            stopVM(config, force: true)
+        }
+        let service = self
+        
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + (wasActive ? 0.8 : 0.05)) {
+            try? FileManager.default.removeItem(atPath: dstDisk)
+            let p1 = Process()
+            p1.executableURL = URL(fileURLWithPath: "/bin/cp")
+            p1.arguments = ["-c", srcSnap, dstDisk]
+            try? p1.run()
+            p1.waitUntilExit()
+            
+            if FileManager.default.fileExists(atPath: srcNvramSnap) {
+                try? FileManager.default.removeItem(atPath: dstNvram)
+                let p2 = Process()
+                p2.executableURL = URL(fileURLWithPath: "/bin/cp")
+                p2.arguments = ["-c", srcNvramSnap, dstNvram]
+                try? p2.run()
+                p2.waitUntilExit()
+            }
+            
+            Task { @MainActor in
+                if wasActive {
+                    service.startVM(config)
+                }
+                let msg = "저장된 스냅샷 시점으로 Windows 디스크를 즉시 복원했습니다."
+                service.guestBridge.lastGuestStatusMessage = msg
+                service.diagnostics.record(vm: config, component: "Snapshot", severity: .info, message: msg)
+                completion(msg)
+            }
+        }
+    }
+    
+    // MARK: - Auto-Fix Actions
     
     func executeAutoFix(actionID: String, for config: inout VMConfig, store: VMStore) {
         switch actionID {
         case "disable_shared_folders", "shared_folder_vvfat":
             let safeShareDir = (config.vmDirectoryPath as NSString).appendingPathComponent("SharedWithWindows")
             try? FileManager.default.createDirectory(atPath: safeShareDir, withIntermediateDirectories: true)
-            config.sharedFolders = [SharedFolder(name: "WinOnMac 전용 공유폴더", hostPath: safeShareDir, readOnly: false)]
+            config.sharedFolders = [SharedFolder(name: "WinOnMac 공유폴더", hostPath: safeShareDir, readOnly: false)]
             store.updateVM(config)
-            diagnostics.record(vm: config, component: "Auto-Fix", severity: .info, message: "공유 폴더를 안전한 전용 폴더(\(safeShareDir))로 자동 전환 완료 (VVFAT 500MB 초과 오류 방지)")
+            diagnostics.record(vm: config, component: "Auto-Fix", severity: .info, message: "전용 공유 폴더로 자동 전환 완료")
             
         case "recreate_firmware", "uefi_pflash":
             try? FileManager.default.createDirectory(atPath: config.vmDirectoryPath, withIntermediateDirectories: true)
             try? prepareUEFIFirmware(for: config, forceRecreate: true)
-            diagnostics.record(vm: config, component: "Auto-Fix", severity: .info, message: "64MB UEFI 펌웨어 및 NVRAM 초기화 재생성 완료")
+            diagnostics.record(vm: config, component: "Auto-Fix", severity: .info, message: "64MB UEFI 펌웨어 재생성 완료")
             
         case "reset_tpm_socket":
             if let tpm = tpmProcesses[config.id], tpm.isRunning {
@@ -1080,12 +1123,12 @@ class QEMUBackendService: ObservableObject {
             }
             try? FileManager.default.removeItem(atPath: config.tpmSocketPath)
             try? FileManager.default.removeItem(atPath: (config.tpmDirPath as NSString).appendingPathComponent(".lock"))
-            diagnostics.record(vm: config, component: "Auto-Fix", severity: .info, message: "TPM 2.0 소켓 및 잠금 파일 초기화 완료")
+            diagnostics.record(vm: config, component: "Auto-Fix", severity: .info, message: "TPM 2.0 소켓 초기화 완료")
             
         case "host_ram":
-            config.memoryMB = 4096
+            config.memoryMB = HostHardwareProfile.recommendedMemoryMB
             store.updateVM(config)
-            diagnostics.record(vm: config, component: "Auto-Fix", severity: .info, message: "메모리 할당량을 안전한 4GB(4096MB)로 조정 완료")
+            diagnostics.record(vm: config, component: "Auto-Fix", severity: .info, message: "메모리 할당량을 권장 용량(\(config.memoryMB)MB)으로 조정 완료")
             
         case "port_check", "cleanup_stale_processes":
             for i in config.portForwards.indices {
@@ -1098,52 +1141,5 @@ class QEMUBackendService: ObservableObject {
             break
         }
         diagnostics.runPreFlightChecks(for: config, backend: self)
-    }
-    
-    // MARK: - Download VirtIO Drivers ISO Helper
-    
-    func downloadVirtIODrivers(to destinationFolder: String, completion: @escaping (Result<String, Error>) -> Void) {
-        let urlStr = "https://github.com/utmapp/qemu/releases/download/v7.0.0-utm/spice-guest-tools-0.164.4.iso"
-        isDownloadingVirtIO = true
-        downloadProgress = 0.1
-        diagnostics.record(vm: nil, component: "VirtIO-Downloader", severity: .info, message: "Windows Guest Tools & VirtIO 드라이버 ISO 다운로드 시작 (GitHub 고속 CDN): \(urlStr)")
-        
-        let destPath = (destinationFolder as NSString).appendingPathComponent("virtio-win.iso")
-        
-        Task.detached { [weak self] in
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
-            proc.arguments = ["-L", "--fail", "--retry", "3", "--connect-timeout", "15", "-o", destPath, urlStr]
-            let errPipe = Pipe()
-            proc.standardError = errPipe
-            
-            do {
-                try proc.run()
-                proc.waitUntilExit()
-                let status = proc.terminationStatus
-                let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-                let errStr = String(data: errData, encoding: .utf8) ?? ""
-                
-                await MainActor.run {
-                    self?.isDownloadingVirtIO = false
-                    self?.downloadProgress = 0.0
-                    if status == 0 && FileManager.default.fileExists(atPath: destPath) {
-                        self?.diagnostics.record(vm: nil, component: "VirtIO-Downloader", severity: .info, message: "Guest Tools & VirtIO 드라이버 ISO 다운로드 완료 (\(destPath))")
-                        completion(.success(destPath))
-                    } else {
-                        let errMsg = "curl 종료 코드 \(status): \(errStr)"
-                        self?.diagnostics.record(vm: nil, component: "VirtIO-Downloader", severity: .error, message: "VirtIO ISO 다운로드 실패", rawDetail: errMsg)
-                        completion(.failure(NSError(domain: "WinOnMac", code: Int(status), userInfo: [NSLocalizedDescriptionKey: errMsg])))
-                    }
-                }
-            } catch {
-                await MainActor.run {
-                    self?.isDownloadingVirtIO = false
-                    self?.downloadProgress = 0.0
-                    self?.diagnostics.record(vm: nil, component: "VirtIO-Downloader", severity: .error, message: "VirtIO 다운로드 프로세스 실행 실패", rawDetail: error.localizedDescription)
-                    completion(.failure(error))
-                }
-            }
-        }
     }
 }

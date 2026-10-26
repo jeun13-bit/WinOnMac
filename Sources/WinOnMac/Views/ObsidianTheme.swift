@@ -1,83 +1,81 @@
 import SwiftUI
+import AppKit
 
 enum ObsidianTheme {
-    // Core Surfaces
-    static let bgCanvas = Color(red: 0.043, green: 0.059, blue: 0.090)       // #0B0F17
-    static let bgSidebar = Color(red: 0.059, green: 0.078, blue: 0.118)      // #0F141E
-    static let cardSurface = Color(red: 0.082, green: 0.110, blue: 0.161)    // #151C29
-    static let cardElevated = Color(red: 0.106, green: 0.141, blue: 0.204)   // #1B2434
+    // Native macOS Sequoia System Surfaces (Clean, neutral, zero neon clutter)
+    static let bgCanvas = Color(nsColor: .windowBackgroundColor)
+    static let bgSidebar = Color(nsColor: .underPageBackgroundColor)
+    static let cardSurface = Color(nsColor: .controlBackgroundColor)
+    static let cardElevated = Color.primary.opacity(0.06)
     
-    // Signature Prism Accents (Matches Icon)
-    static let cyanAccent = Color(red: 0.220, green: 0.741, blue: 0.973)     // #38BDF8
-    static let indigoAccent = Color(red: 0.388, green: 0.400, blue: 0.945)   // #6366F1
-    static let emeraldStatus = Color(red: 0.063, green: 0.725, blue: 0.506)  // #10B981
-    static let amberStatus = Color(red: 0.961, green: 0.620, blue: 0.043)    // #F59E0B
-    static let roseDanger = Color(red: 0.957, green: 0.247, blue: 0.369)     // #F43F5E
+    // Single Unified macOS Accent & Standard Semantic Indicators
+    static let cyanAccent = Color.accentColor
+    static let indigoAccent = Color.accentColor
+    static let emeraldStatus = Color(nsColor: .systemGreen)
+    static let amberStatus = Color(nsColor: .systemOrange)
+    static let roseDanger = Color(nsColor: .systemRed)
     
-    // Borders & Glows
-    static let glassBorder = Color.white.opacity(0.08)
-    static let glassHighlight = Color.white.opacity(0.14)
+    // Crisp Native macOS Hairline Borders
+    static let glassBorder = Color(nsColor: .separatorColor)
+    static let glassHighlight = Color(nsColor: .separatorColor)
     
     static var prismGradient: LinearGradient {
         LinearGradient(
-            colors: [cyanAccent, indigoAccent],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
+            colors: [Color.accentColor, Color.accentColor.opacity(0.88)],
+            startPoint: .top,
+            endPoint: .bottom
         )
     }
     
     static var subtleHeroGlow: LinearGradient {
         LinearGradient(
             colors: [
-                cyanAccent.opacity(0.16),
-                indigoAccent.opacity(0.10),
-                cardSurface.opacity(0.95)
+                Color(nsColor: .controlBackgroundColor),
+                Color(nsColor: .controlBackgroundColor)
             ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
+            startPoint: .top,
+            endPoint: .bottom
         )
     }
 }
 
-// Custom Prism Emblem View (Used in Sidebar & Hero so Logo and UI are 100% unified)
+// Clean macOS System-Style Emblem View (Restrained monochrome + system blue)
 struct PrismEmblemView: View {
     var size: CGFloat = 32
     var isActive: Bool = true
     
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-                .fill(ObsidianTheme.cardElevated)
+            RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+                .fill(isActive ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.06))
                 .overlay(
-                    RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+                    RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
                         .strokeBorder(
-                            isActive ? AnyShapeStyle(ObsidianTheme.prismGradient) : AnyShapeStyle(ObsidianTheme.glassBorder),
-                            lineWidth: 1.2
+                            isActive ? Color.accentColor.opacity(0.35) : Color(nsColor: .separatorColor),
+                            lineWidth: 1
                         )
                 )
             
-            // 4 Geometric Prism Panes
-            let paneSize = size * 0.24
+            let paneSize = size * 0.23
             let gap = size * 0.05
             VStack(spacing: gap) {
                 HStack(spacing: gap) {
-                    RoundedRectangle(cornerRadius: paneSize * 0.25, style: .continuous)
-                        .fill(isActive ? ObsidianTheme.cyanAccent : Color.white.opacity(0.35))
+                    RoundedRectangle(cornerRadius: paneSize * 0.2, style: .continuous)
+                        .fill(isActive ? Color.accentColor : Color.secondary.opacity(0.45))
                         .frame(width: paneSize, height: paneSize)
-                    RoundedRectangle(cornerRadius: paneSize * 0.25, style: .continuous)
-                        .fill(isActive ? ObsidianTheme.cyanAccent.opacity(0.75) : Color.white.opacity(0.22))
+                    RoundedRectangle(cornerRadius: paneSize * 0.2, style: .continuous)
+                        .fill(isActive ? Color.accentColor.opacity(0.8) : Color.secondary.opacity(0.35))
                         .frame(width: paneSize, height: paneSize)
                 }
                 HStack(spacing: gap) {
-                    RoundedRectangle(cornerRadius: paneSize * 0.25, style: .continuous)
-                        .fill(isActive ? ObsidianTheme.indigoAccent.opacity(0.85) : Color.white.opacity(0.22))
+                    RoundedRectangle(cornerRadius: paneSize * 0.2, style: .continuous)
+                        .fill(isActive ? Color.accentColor.opacity(0.8) : Color.secondary.opacity(0.35))
                         .frame(width: paneSize, height: paneSize)
-                    RoundedRectangle(cornerRadius: paneSize * 0.25, style: .continuous)
-                        .fill(isActive ? ObsidianTheme.indigoAccent : Color.white.opacity(0.35))
+                    RoundedRectangle(cornerRadius: paneSize * 0.2, style: .continuous)
+                        .fill(isActive ? Color.accentColor : Color.secondary.opacity(0.45))
                         .frame(width: paneSize, height: paneSize)
                 }
             }
-            .shadow(color: isActive ? ObsidianTheme.cyanAccent.opacity(0.45) : .clear, radius: 4)
         }
         .frame(width: size, height: size)
     }

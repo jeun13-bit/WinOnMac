@@ -1,105 +1,67 @@
 import SwiftUI
 
+@MainActor
 struct ContentView: View {
     @ObservedObject var backend: QEMUBackendService
     @StateObject private var store: VMStore
     @State private var showCreateWizard = false
     
-    init(backend: QEMUBackendService = .shared) {
-        self.backend = backend
-        _store = StateObject(wrappedValue: VMStore(backend: backend))
+    init() {
+        let b = QEMUBackendService.shared
+        self.backend = b
+        _store = StateObject(wrappedValue: VMStore(backend: b))
     }
     
     var body: some View {
         NavigationSplitView {
-            ZStack {
-                ObsidianTheme.bgSidebar.ignoresSafeArea()
+            VStack(spacing: 0) {
+                List(selection: $store.selectedVMID) {
+                    Section("가상머신") {
+                        ForEach(store.vms) { vm in
+                            vmSidebarRow(for: vm)
+                                .tag(vm.id)
+                                .contextMenu {
+                                    Button("Finder에서 폴더 열기") {
+                                        NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: vm.vmDirectoryPath)
+                                    }
+                                    Divider()
+                                    Button("가상머신 삭제", role: .destructive) {
+                                        store.deleteVM(vm.id)
+                                    }
+                                }
+                        }
+                    }
+                }
+                .listStyle(.sidebar)
                 
-                VStack(alignment: .leading, spacing: 0) {
-                    // Sidebar Brand Header
-                    HStack(spacing: 10) {
-                        PrismEmblemView(size: 30, isActive: true)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("WinOnMac")
-                                .font(.system(size: 15, weight: .bold, design: .rounded))
-                                .foregroundStyle(.white)
-                            Text("OBSIDIAN PRISM ENGINE")
-                                .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                                .foregroundStyle(ObsidianTheme.cyanAccent)
-                        }
-                        Spacer()
+                Divider()
+                
+                HStack {
+                    Button {
+                        showCreateWizard = true
+                    } label: {
+                        Label("새 Windows 추가", systemImage: "plus")
+                            .font(.system(size: 12))
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 16)
-                    .padding(.bottom, 12)
-                    
-                    Divider().overlay(ObsidianTheme.glassBorder)
-                    
-                    Text("MACHINES")
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.4))
-                        .padding(.horizontal, 16)
-                        .padding(.top, 14)
-                        .padding(.bottom, 6)
-                    
-                    ScrollView {
-                        VStack(spacing: 6) {
-                            ForEach(store.vms) { vm in
-                                vmSidebarCard(for: vm)
-                                    .onTapGesture {
-                                        store.selectedVMID = vm.id
-                                    }
-                                    .contextMenu {
-                                        Button("Finder에서 폴더 열기") {
-                                            NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: vm.vmDirectoryPath)
-                                        }
-                                        Divider()
-                                        Button("가상머신 삭제", role: .destructive) {
-                                            store.deleteVM(vm.id)
-                                        }
-                                    }
-                            }
-                        }
-                        .padding(.horizontal, 12)
-                    }
+                    .buttonStyle(.borderless)
                     
                     Spacer()
                     
-                    Divider().overlay(ObsidianTheme.glassBorder)
-                    
-                    // Bottom Sidebar Action Bar
-                    HStack {
-                        Button {
-                            showCreateWizard = true
+                    if let selectedID = store.selectedVMID, store.vms.count > 1 {
+                        Button(role: .destructive) {
+                            store.deleteVM(selectedID)
                         } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "plus.circle.fill")
-                                    .foregroundStyle(ObsidianTheme.cyanAccent)
-                                Text("새 Windows 추가")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(.white.opacity(0.9))
-                            }
+                            Image(systemName: "minus")
+                                .font(.system(size: 12))
                         }
-                        .buttonStyle(.plain)
-                        
-                        Spacer()
-                        
-                        if let selectedID = store.selectedVMID, store.vms.count > 1 {
-                            Button(role: .destructive) {
-                                store.deleteVM(selectedID)
-                            } label: {
-                                Image(systemName: "trash")
-                                    .font(.caption)
-                                    .foregroundStyle(.white.opacity(0.5))
-                            }
-                            .buttonStyle(.plain)
-                            .help("선택한 가상머신 삭제")
-                        }
+                        .buttonStyle(.borderless)
+                        .help("선택한 가상머신 삭제")
                     }
-                    .padding(14)
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
             }
-            .navigationSplitViewColumnWidth(min: 235, ideal: 250, max: 290)
+            .navigationSplitViewColumnWidth(min: 210, ideal: 230, max: 270)
         } detail: {
             if let selectedID = store.selectedVMID,
                let index = store.vms.firstIndex(where: { $0.id == selectedID }) {
@@ -109,56 +71,49 @@ struct ContentView: View {
                     backend: backend
                 )
             } else {
-                ZStack {
-                    ObsidianTheme.bgCanvas.ignoresSafeArea()
-                    ContentUnavailableView(
-                        "선택된 Windows 가상머신이 없습니다",
-                        systemImage: "square.stack.3d.up",
-                        description: Text("왼쪽 사이드바에서 가상머신을 선택하거나 '새 Windows 추가' 버튼을 눌러 시작하세요.")
-                    )
-                }
+                ContentUnavailableView(
+                    "선택된 Windows 가상머신이 없습니다",
+                    systemImage: "desktopcomputer",
+                    description: Text("왼쪽 사이드바에서 가상머신을 선택하거나 '새 Windows 추가' 버튼을 눌러 시작하세요.")
+                )
             }
         }
-        .preferredColorScheme(.dark)
         .sheet(isPresented: $showCreateWizard) {
             CreateVMWizardView(store: store)
-                .preferredColorScheme(.dark)
         }
     }
     
-    private func vmSidebarCard(for vm: VMConfig) -> some View {
+    private func vmSidebarRow(for vm: VMConfig) -> some View {
         let status = backend.vmStatuses[vm.id] ?? .stopped
         let isRunning = (status == .running || status == .starting)
+        let isPaused = (status == .paused)
         let installed = vm.isOSInstalled
-        let isSelected = (store.selectedVMID == vm.id)
+        let dotColor: Color = isRunning ? Color(nsColor: .systemGreen) : (isPaused ? Color(nsColor: .systemOrange) : .secondary.opacity(0.5))
+        let statusLabel: String = isRunning ? "실행 중" : (isPaused ? "일시정지됨" : (installed ? "정지됨 · \(vm.diskUsageGBString)" : "설치 필요"))
         
-        return HStack(spacing: 11) {
-            PrismEmblemView(size: 34, isActive: isRunning || isSelected)
+        return HStack(spacing: 9) {
+            Image(systemName: "desktopcomputer")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(.primary)
+                .frame(width: 22)
             
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(vm.name)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .font(.system(size: 13, weight: .medium))
                     .lineLimit(1)
                 
                 HStack(spacing: 5) {
                     Circle()
-                        .fill(isRunning ? ObsidianTheme.emeraldStatus : (installed ? ObsidianTheme.cyanAccent : ObsidianTheme.amberStatus))
+                        .fill(dotColor)
                         .frame(width: 6, height: 6)
-                    Text(isRunning ? "실행 중 · \(vm.memoryMB / 1024)GB" : (installed ? "설치됨 (\(vm.diskUsageGBString))" : "OS 미설치"))
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.white.opacity(0.55))
+                    Text(statusLabel)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
             }
-            Spacer()
         }
-        .padding(10)
-        .background(isSelected ? ObsidianTheme.cardElevated : Color.clear)
-        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(isSelected ? ObsidianTheme.cyanAccent.opacity(0.45) : Color.clear, lineWidth: 1)
-        )
+        .padding(.vertical, 3)
     }
 }
 
@@ -169,20 +124,32 @@ struct WinOnMacApp: App {
     var body: some Scene {
         WindowGroup("WinOnMac") {
             ContentView()
-                .frame(minWidth: 980, minHeight: 650)
+                .frame(minWidth: 760, minHeight: 520)
         }
-        .windowStyle(.hiddenTitleBar)
+        .windowToolbarStyle(.unified(showsTitle: true))
         
         MenuBarExtra("WinOnMac", systemImage: "square.stack.3d.up.fill") {
-            Button("100% 원래 창모드로 나오기 (1440×900 1:1 정렬)") {
+            Button("⏸ Windows 일시정지 (Mac 리소스 반환 & 창 숨김)") {
+                QEMUBackendService.shared.pauseAnyActiveVM()
+            }
+            Button("▶ Windows 즉시 재개 (창 복원)") {
+                QEMUBackendService.shared.resumeAnyActiveVM()
+            }
+            Divider()
+            Button("100% 창모드 정렬 (1440×900 1:1 픽셀)") {
                 QEMUBackendService.shared.exitFullscreenAndRestore100PercentWindow()
             }
-            Button("전체화면 켜기 / 끄기") {
+            Button("전체화면 전환") {
                 QEMUBackendService.shared.toggleQemuFullscreen()
             }
-            Button("⚡ Windows 초경량 다이어트 즉시 실행") {
+            Button("⚡ Windows 다이어트 실행 (RAM/프로세스 정리)") {
                 QEMUBackendService.shared.activateQemuWindow()
                 QEMUBackendService.shared.guestBridge.dispatchCommand("RUN_OPTIMIZER", qmpSocketPath: GuestBridgeServer.findAnyLiveQMPSocket())
+            }
+            Button("📂 Mac ↔ Windows 공유 폴더 열기") {
+                let sharedURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("WinOnMac Shared")
+                try? FileManager.default.createDirectory(at: sharedURL, withIntermediateDirectories: true)
+                NSWorkspace.shared.open(sharedURL)
             }
             Divider()
             Button("WinOnMac 제어판 열기") {
@@ -196,7 +163,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = QEMUBackendService.shared
         NSApp.setActivationPolicy(.regular)
-        NSApp.appearance = NSAppearance(named: .darkAqua)
         NSApp.activate(ignoringOtherApps: true)
     }
     

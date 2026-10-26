@@ -6,42 +6,42 @@ struct CreateVMWizardView: View {
     @ObservedObject var store: VMStore
     
     @State private var name: String = "Windows 11 Pro"
-    @State private var osVersion: String = "Windows 11 ARM64"
-    @State private var architecture: VMArchitecture = .arm64
-    @State private var cpuCores: Int = 4
-    @State private var memoryMB: Int = 8192
+    @State private var osVersion: String = HostHardwareProfile.isAppleSilicon ? "Windows 11 ARM64" : "Windows 11 x64"
+    @State private var architecture: VMArchitecture = HostHardwareProfile.isAppleSilicon ? .arm64 : .x86_64
+    @State private var cpuCores: Int = HostHardwareProfile.recommendedCores
+    @State private var memoryMB: Int = HostHardwareProfile.recommendedMemoryMB
     @State private var diskSizeGB: Int = 64
+    @State private var displayResolution: String = "1440x900"
     @State private var isoPath: String = ""
-    @State private var virtioIsoPath: String = ""
+    @State private var existingDiskPath: String = ""
     @State private var enableTPM: Bool = true
-    @State private var shareDesktop: Bool = true
     
     let presetOSList = [
         "Windows 11 ARM64",
-        "Windows 11 x64 (Intel 에뮬레이션)",
+        "Windows 11 x64",
         "Windows 10 ARM64",
-        "Windows 10 x64 (Intel 에뮬레이션)",
-        "Windows Server 2022"
+        "Windows 10 x64",
+        "Windows Server 2022 / 2025",
+        "Linux (Ubuntu / Debian / Fedora)"
     ]
     
     var body: some View {
         VStack(spacing: 0) {
-            // Header
             HStack(spacing: 14) {
                 Image(systemName: "desktopcomputer.and.arrow.down")
-                    .font(.system(size: 32))
-                    .foregroundStyle(.blue.gradient)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("새 Windows 가상머신 만들기")
-                        .font(.title2.bold())
-                    Text("Parallels 스타일의 하드웨어 가속 Windows 가상머신을 구성합니다.")
-                        .font(.subheadline)
+                    .font(.system(size: 28))
+                    .foregroundStyle(Color.accentColor)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("새 가상머신 만들기")
+                        .font(.title3.bold())
+                    Text("현재 Mac 사양(\(HostHardwareProfile.totalCPUCores)코어 · \(HostHardwareProfile.totalMemoryMB / 1024)GB RAM)에 맞춰 최적의 설정이 자동 선택되었습니다.")
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
             }
-            .padding(20)
-            .background(Color(NSColor.controlBackgroundColor))
+            .padding(18)
+            .background(Color(nsColor: .controlBackgroundColor))
             
             Divider()
             
@@ -54,81 +54,70 @@ struct CreateVMWizardView: View {
                         }
                     }
                     .onChange(of: osVersion) { _, newValue in
-                        if newValue.contains("x64") {
-                            architecture = .x86_64
-                        } else {
-                            architecture = .arm64
-                        }
+                        architecture = newValue.contains("x64") ? .x86_64 : (HostHardwareProfile.isAppleSilicon ? .arm64 : .x86_64)
                     }
                     
-                    Picker("가상화 엔진 아키텍처", selection: $architecture) {
+                    Picker("가상화 아키텍처", selection: $architecture) {
                         ForEach(VMArchitecture.allCases) { arch in
                             Text(arch.rawValue).tag(arch)
                         }
                     }
                 }
                 
-                Section("설치 이미지 (ISO)") {
+                Section("설치 이미지 (ISO) 또는 기존 디스크 가져오기") {
                     HStack {
-                        TextField("Windows 설치 ISO 경로 (선택 사항)", text: $isoPath)
+                        TextField("설치 ISO 경로 (선택 사항)", text: $isoPath)
                             .textFieldStyle(.roundedBorder)
-                        Button("파일 선택...") {
-                            selectISOFile { path in isoPath = path }
+                        Button("ISO 선택...") {
+                            selectFile(extensions: ["iso"]) { path in isoPath = path }
                         }
                     }
                     
                     HStack {
-                        TextField("VirtIO 드라이버 ISO 경로 (네트워크/스토리지 드라이버)", text: $virtioIsoPath)
+                        TextField("기존 디스크(.qcow2/.img) 복제 가져오기 (선택 사항)", text: $existingDiskPath)
                             .textFieldStyle(.roundedBorder)
-                        Button("파일 선택...") {
-                            selectISOFile { path in virtioIsoPath = path }
-                        }
-                    }
-                    
-                    HStack(spacing: 12) {
-                        Link(destination: URL(string: "https://www.microsoft.com/ko-kr/software-download/windows11arm64")!) {
-                            Label("Microsoft 공식 Windows 11 ARM64 ISO 다운로드", systemImage: "arrow.up.right.square")
-                                .font(.caption)
-                        }
-                        Spacer()
-                        Link(destination: URL(string: "https://github.com/Crystal-Fetch-ISO")!) {
-                            Label("CrystalFetch 안내", systemImage: "info.circle")
-                                .font(.caption)
+                        Button("디스크 선택...") {
+                            selectFile(extensions: ["qcow2", "img", "raw"]) { path in existingDiskPath = path }
                         }
                     }
                 }
                 
-                Section("하드웨어 리소스 할당") {
-                    Stepper("CPU 코어: \(cpuCores) 코어", value: $cpuCores, in: 2...16, step: 2)
+                Section("하드웨어 및 해상도 할당") {
+                    Stepper("CPU 코어: \(cpuCores) 코어 (최대 \(HostHardwareProfile.maxSafeCores) 코어)", value: $cpuCores, in: 2...HostHardwareProfile.maxSafeCores, step: 2)
                     
                     Picker("메모리 (RAM)", selection: $memoryMB) {
-                        Text("4 GB (4096 MB)").tag(4096)
-                        Text("8 GB (8192 MB) - 권장").tag(8192)
-                        Text("12 GB (12288 MB)").tag(12288)
-                        Text("16 GB (16384 MB)").tag(16384)
+                        ForEach(HostHardwareProfile.memoryOptionsMB, id: \.self) { mb in
+                            let gb = Double(mb) / 1024.0
+                            let label = (mb == HostHardwareProfile.recommendedMemoryMB)
+                                ? String(format: "%.0f GB (%d MB) - 현재 Mac 권장", gb, mb)
+                                : String(format: "%.0f GB (%d MB)", gb, mb)
+                            Text(label).tag(mb)
+                        }
                     }
                     
-                    Stepper("가상 NVMe 디스크 용량: \(diskSizeGB) GB (동적 할당)", value: $diskSizeGB, in: 32...512, step: 32)
+                    Picker("기본 화면 해상도", selection: $displayResolution) {
+                        ForEach(HostHardwareProfile.resolutionPresets, id: \.id) { preset in
+                            Text(preset.label).tag(preset.id)
+                        }
+                    }
+                    
+                    if existingDiskPath.isEmpty {
+                        Stepper("가상 NVMe 디스크: \(diskSizeGB) GB (동적 할당)", value: $diskSizeGB, in: 32...512, step: 32)
+                    }
                 }
                 
-                Section("Parallels 통합 및 Windows 11 요구사항") {
-                    Toggle("TPM 2.0 보안 칩 에뮬레이션 (Windows 11 필수)", isOn: $enableTPM)
-                    Toggle("Mac 데스크톱 폴더를 Windows와 자동 공유", isOn: $shareDesktop)
+                Section("시스템 통합") {
+                    Toggle("TPM 2.0 보안 우회 및 무인 자동 설치 구성", isOn: $enableTPM)
                 }
             }
             .formStyle(.grouped)
             
             Divider()
             
-            // Footer
             HStack {
-                Button("취소") {
-                    dismiss()
-                }
-                .keyboardShortcut(.cancelAction)
-                
+                Button("취소") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
                 Spacer()
-                
                 Button("가상머신 생성") {
                     createVM()
                     dismiss()
@@ -137,18 +126,18 @@ struct CreateVMWizardView: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-            .padding(16)
-            .background(Color(NSColor.controlBackgroundColor))
+            .padding(14)
+            .background(Color(nsColor: .controlBackgroundColor))
         }
-        .frame(width: 620, height: 620)
+        .frame(width: 580, height: 560)
     }
     
-    private func selectISOFile(completion: @escaping (String) -> Void) {
+    private func selectFile(extensions: [String], completion: @escaping (String) -> Void) {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [UTType(filenameExtension: "iso") ?? .data]
+        panel.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0) }
         if panel.runModal() == .OK, let url = panel.url {
             completion(url.path)
         }
@@ -157,10 +146,19 @@ struct CreateVMWizardView: View {
     private func createVM() {
         let vmID = UUID()
         let vmDir = store.backend.baseStorageDir.appendingPathComponent(vmID.uuidString, isDirectory: true).path
+        let safeShareDir = (vmDir as NSString).appendingPathComponent("SharedWithWindows")
+        try? FileManager.default.createDirectory(atPath: safeShareDir, withIntermediateDirectories: true)
         
-        var shared: [SharedFolder] = []
-        if shareDesktop, let desktop = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first?.path {
-            shared.append(SharedFolder(name: "Mac Desktop", hostPath: desktop, readOnly: false))
+        if !existingDiskPath.isEmpty && FileManager.default.fileExists(atPath: existingDiskPath) {
+            let dstDisk = (vmDir as NSString).appendingPathComponent("disk.qcow2")
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/cp")
+            p.arguments = ["-c", existingDiskPath, dstDisk]
+            try? p.run()
+            p.waitUntilExit()
+            if p.terminationStatus != 0 {
+                try? FileManager.default.copyItem(atPath: existingDiskPath, toPath: dstDisk)
+            }
         }
         
         let newVM = VMConfig(
@@ -171,15 +169,11 @@ struct CreateVMWizardView: View {
             cpuCores: cpuCores,
             memoryMB: memoryMB,
             diskSizeGB: diskSizeGB,
+            displayResolution: displayResolution,
             vmDirectoryPath: vmDir,
             isoPath: isoPath.isEmpty ? nil : isoPath,
-            virtioIsoPath: virtioIsoPath.isEmpty ? nil : virtioIsoPath,
             enableTPM: enableTPM,
-            enableUEFI: true,
-            enableClipboardSharing: true,
-            enableAudio: true,
-            networkMode: .sharedNAT,
-            sharedFolders: shared
+            sharedFolders: [SharedFolder(name: "WinOnMac 공유폴더", hostPath: safeShareDir, readOnly: false)]
         )
         store.addVM(newVM)
     }

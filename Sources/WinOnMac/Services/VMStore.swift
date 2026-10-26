@@ -40,7 +40,6 @@ class VMStore: ObservableObject {
         do {
             let data = try Data(contentsOf: configFileURL)
             var decoded = try JSONDecoder().decode([VMConfig].self, from: data)
-            // Auto-migrate unsafe "Mac Desktop" shared folder, TCC Documents folder path, and >4GB RAM on 16GB Macs
             var migrated = false
             for i in decoded.indices {
                 if decoded[i].vmDirectoryPath.contains("/Documents/WinOnMac VMs/") {
@@ -59,9 +58,12 @@ class VMStore: ObservableObject {
                     decoded[i].sharedFolders = [SharedFolder(name: "WinOnMac 공유폴더", hostPath: safeShareDir, readOnly: false)]
                     migrated = true
                 }
-                if decoded[i].memoryMB > 4096 {
-                    decoded[i].memoryMB = 4096
-                    decoded[i].cpuCores = 4
+                if decoded[i].memoryMB > HostHardwareProfile.maxSafeMemoryMB {
+                    decoded[i].memoryMB = HostHardwareProfile.recommendedMemoryMB
+                    migrated = true
+                }
+                if decoded[i].cpuCores > HostHardwareProfile.maxSafeCores {
+                    decoded[i].cpuCores = HostHardwareProfile.recommendedCores
                     migrated = true
                 }
             }
@@ -91,27 +93,18 @@ class VMStore: ObservableObject {
         let safeShareDir = (vmDir as NSString).appendingPathComponent("SharedWithWindows")
         try? FileManager.default.createDirectory(atPath: safeShareDir, withIntermediateDirectories: true)
         
-        let shared: [SharedFolder] = [
-            SharedFolder(name: "WinOnMac 공유폴더", hostPath: safeShareDir, readOnly: false)
-        ]
-        
+        let isARM = HostHardwareProfile.isAppleSilicon
         let defaultVM = VMConfig(
             id: vmID,
-            name: "Windows 11 Pro (Apple Silicon)",
-            osVersion: "Windows 11 ARM64",
-            architecture: .arm64,
-            cpuCores: 4,
-            memoryMB: 4096,
+            name: isARM ? "Windows 11 Pro (Apple Silicon)" : "Windows 11 Pro (Intel Mac)",
+            osVersion: isARM ? "Windows 11 ARM64" : "Windows 11 x64",
+            architecture: isARM ? .arm64 : .x86_64,
+            cpuCores: HostHardwareProfile.recommendedCores,
+            memoryMB: HostHardwareProfile.recommendedMemoryMB,
             diskSizeGB: 64,
+            displayResolution: "1440x900",
             vmDirectoryPath: vmDir,
-            isoPath: nil,
-            virtioIsoPath: nil,
-            enableTPM: true,
-            enableUEFI: true,
-            enableClipboardSharing: true,
-            enableAudio: true,
-            networkMode: .sharedNAT,
-            sharedFolders: shared
+            sharedFolders: [SharedFolder(name: "WinOnMac 공유폴더", hostPath: safeShareDir, readOnly: false)]
         )
         
         vms.append(defaultVM)
