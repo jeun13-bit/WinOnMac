@@ -8,9 +8,11 @@ struct VMDetailView: View {
     
     @State private var activeSheet: InspectorSheet? = nil
     @State private var isCompactingDisk: Bool = false
-    @State private var localStatusMessage: String = "준비 완료 · 원클릭으로 Windows 창 크기, 전체화면, 초경량 다이어트를 제어하세요."
+    @State private var localStatusMessage: String = "준비 완료"
     @State private var alertMessage: String?
     @State private var showAlert: Bool = false
+    @State private var confirmRestore: Bool = false
+    @State private var confirmForceStop: Bool = false
     
     enum InspectorSheet: String, Identifiable {
         case hardware
@@ -66,558 +68,521 @@ struct VMDetailView: View {
     }
     
     var body: some View {
-        ZStack {
-            ObsidianTheme.bgCanvas.ignoresSafeArea()
-            
-            VStack(spacing: 0) {
-                // 1. Responsive Obsidian Prism Hero Card
-                heroCard
-                    .padding(.horizontal, 22)
-                    .padding(.top, 18)
-                    .padding(.bottom, 12)
-                
-                // 2. Dedicated Live Message Box (실시간 상태 메시지창)
-                liveMessageBar
-                    .padding(.horizontal, 22)
-                    .padding(.bottom, 14)
-                
-                Divider()
-                    .overlay(ObsidianTheme.glassBorder)
-                
-                // 3. Main Clean Workspace Scroll (No cluttered tabs!)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        if isOSInstalled {
-                            postInstallBentoGrid
-                        } else {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    heroScreen
+                    specStrip
+                    
+                    if isOSInstalled {
+                        quickActionsSection
+                        snapshotSection
+                    } else {
+                        VStack(alignment: .leading, spacing: 10) {
+                            SectionHeader(title: "Windows 설치 준비")
                             preInstallWizardSection
                         }
                     }
-                    .padding(22)
                 }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 20)
+                .frame(maxWidth: 980)
+                .frame(maxWidth: .infinity)
+            }
+            
+            statusBar
+        }
+        .background(ObsidianTheme.bgCanvas)
+        .navigationTitle(vm.name)
+        .navigationSubtitle(statusText)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                settingsMenu
             }
         }
         .sheet(item: $activeSheet) { sheet in
-            ZStack {
-                ObsidianTheme.bgCanvas.ignoresSafeArea()
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack(spacing: 12) {
-                        Image(systemName: sheet.icon)
-                            .font(.title3.bold())
-                            .foregroundStyle(ObsidianTheme.cyanAccent)
-                        Text(sheet.title)
-                            .font(.title3.bold())
-                            .foregroundStyle(.white)
-                        Spacer()
-                        Button("닫기") {
-                            activeSheet = nil
-                        }
-                        .buttonStyle(.bordered)
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 12) {
+                    Image(systemName: sheet.icon)
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                    Text(sheet.title)
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    Button("완료") {
+                        activeSheet = nil
                     }
-                    Divider().overlay(ObsidianTheme.glassBorder)
-                    
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
-                            switch sheet {
-                            case .hardware:
-                                hardwareSection
-                            case .integration:
-                                integrationSection
-                            case .isoWizard:
-                                preInstallWizardSection
-                            case .monitoring:
-                                MonitoringDashboardView(
-                                    vm: $vm,
-                                    store: store,
-                                    backend: backend,
-                                    diagnostics: backend.diagnostics
-                                )
-                            case .console:
-                                consoleSection
-                            }
-                        }
-                        .padding(.vertical, 6)
-                    }
+                    .keyboardShortcut(.defaultAction)
                 }
-                .padding(24)
+                Divider()
+                
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        switch sheet {
+                        case .hardware:
+                            hardwareSection
+                        case .integration:
+                            integrationSection
+                        case .isoWizard:
+                            preInstallWizardSection
+                        case .monitoring:
+                            MonitoringDashboardView(
+                                vm: $vm,
+                                store: store,
+                                backend: backend,
+                                diagnostics: backend.diagnostics
+                            )
+                        case .console:
+                            consoleSection
+                        }
+                    }
+                    .padding(.vertical, 6)
+                }
             }
+            .padding(24)
             .frame(minWidth: 700, idealWidth: 760, minHeight: 480, idealHeight: 540)
-            .preferredColorScheme(.dark)
+            .background(ObsidianTheme.bgCanvas)
         }
         .alert("WinOnMac 알림", isPresented: $showAlert) {
             Button("확인", role: .cancel) {}
         } message: {
             Text(alertMessage ?? "")
         }
+        .confirmationDialog("Windows를 강제 종료할까요?", isPresented: $confirmForceStop, titleVisibility: .visible) {
+            Button("강제 종료", role: .destructive) {
+                backend.guestBridge.lastGuestStatusMessage = ""
+                localStatusMessage = "Windows를 강제 종료했습니다."
+                backend.stopVM(vm, force: true)
+            }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("전원 코드를 뽑는 것과 같습니다. 저장하지 않은 작업이 사라지고 Windows 파일이 손상될 수 있습니다.")
+        }
+        .confirmationDialog("스냅샷 시점으로 복원할까요?", isPresented: $confirmRestore, titleVisibility: .visible) {
+            Button("복원", role: .destructive) {
+                backend.restoreAPFSSnapshot(for: vm) { msg in
+                    localStatusMessage = msg
+                }
+            }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("현재 디스크 상태는 스냅샷 시점으로 덮어써집니다. 실행 중이면 Windows가 강제 종료된 뒤 다시 시작됩니다.")
+        }
         .onChange(of: status) { _, newStatus in
             if newStatus == .error {
-                localStatusMessage = "⚠️ 가상머신 실행 중 오류가 감지되었습니다. 우측 [설정 · 진단 도구 → 시스템 진단]을 확인하세요."
+                localStatusMessage = "가상머신 실행 중 오류가 감지되었습니다. 툴바의 [설정 › 시스템 진단]을 확인하세요."
             } else if newStatus == .paused {
-                localStatusMessage = "⏸ Windows가 일시정지되어 CPU(0%)와 메모리를 Mac에 반환했습니다. [▶ Windows 재개] 버튼이나 Dock 아이콘을 누르면 즉시 복귀합니다."
+                localStatusMessage = "Windows가 일시정지되어 CPU와 메모리를 Mac에 반환했습니다."
             } else if newStatus == .running {
-                localStatusMessage = "🟢 Windows 11 가상머신이 실행 중입니다."
+                localStatusMessage = "Windows 11 가상머신이 실행 중입니다."
             } else if newStatus == .stopped {
                 localStatusMessage = "가상머신이 안전하게 종료되었습니다."
             }
         }
     }
     
-    // MARK: - 1. Native macOS System Settings Header Card
-    
-    private var heroCard: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 16) {
-                heroIdentityBlock
-                Spacer(minLength: 12)
-                heroActionButtons
-            }
-            
-            VStack(alignment: .leading, spacing: 12) {
-                heroIdentityBlock
-                HStack(spacing: 8) {
-                    Spacer()
-                    heroActionButtons
-                }
-            }
-        }
-        .padding(16)
-        .background(ObsidianTheme.cardSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(ObsidianTheme.glassBorder, lineWidth: 1)
-        )
+    private var isShuttingDown: Bool {
+        backend.shuttingDownVMs.contains(vm.id)
     }
     
-    private var heroIdentityBlock: some View {
-        let badgeColor: Color = isRunning ? ObsidianTheme.emeraldStatus : (isPaused ? ObsidianTheme.amberStatus : .secondary)
-        let badgeText: String = isRunning ? "실행 중" : (isPaused ? "일시정지됨 (리소스 반환)" : (isOSInstalled ? "정지됨 · \(vm.diskUsageGBString)" : "설치 필요"))
-        
-        return HStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.accentColor.opacity(0.12))
-                    .frame(width: 44, height: 44)
-                Image(systemName: "desktopcomputer")
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(Color.accentColor)
-            }
-            
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Text(vm.name)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    
-                    HStack(spacing: 5) {
-                        Circle()
-                            .fill(badgeColor)
-                            .frame(width: 6, height: 6)
-                        Text(badgeText)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+    private var statusText: String {
+        if isShuttingDown { return "종료 중" }
+        if isRunning { return status == .starting ? "시작 중" : "실행 중" }
+        if isPaused { return "일시정지됨" }
+        if status == .error { return "오류" }
+        return isOSInstalled ? "꺼짐" : "설치 필요"
+    }
+    
+    private var statusColor: Color {
+        if isRunning { return ObsidianTheme.emeraldStatus }
+        if isPaused { return ObsidianTheme.amberStatus }
+        if status == .error { return ObsidianTheme.roseDanger }
+        return Color(white: 0.6)
+    }
+    
+    // MARK: - 1. Hero Screen (VM display preview + primary controls)
+    
+    private var heroScreen: some View {
+        VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top) {
+                    HStack(spacing: 12) {
+                        WindowsGlyph(size: 22, color: .white.opacity(0.95))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(vm.name)
+                                .font(.system(size: 19, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Text(vm.osVersion)
+                                .font(.system(size: 12))
+                                .foregroundStyle(.white.opacity(0.7))
+                        }
                     }
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(Color.primary.opacity(0.05))
-                    .clipShape(Capsule())
-                    .fixedSize(horizontal: true, vertical: false)
+                    Spacer()
+                    HStack(spacing: 6) {
+                        Circle().fill(statusColor).frame(width: 7, height: 7)
+                        Text(statusText)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(.black.opacity(0.25), in: Capsule())
                 }
                 
-                Text(isPaused ? "CPU 0% 동결 · 메모리 Mac 반환됨 · NVMe \(vm.diskSizeGB)GB" : "\(vm.cpuCores)코어 Apple Silicon (HVF) · \(vm.memoryMB / 1024)GB 메모리 · NVMe \(vm.diskSizeGB)GB · 1440×900")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                Spacer(minLength: 16)
+                heroCenterContent
+                Spacer(minLength: 16)
+                
+                if isRunning || isPaused {
+                    heroControlBar
+                }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity)
+        .frame(height: 260)
+        .background {
+            ZStack {
+                Rectangle()
+                    .fill(isRunning || isPaused ? ObsidianTheme.heroLive : ObsidianTheme.heroIdle)
+                // Soft "bloom" highlight
+                Circle()
+                    .fill(.white.opacity(isRunning ? 0.16 : 0.06))
+                    .frame(width: 320, height: 320)
+                    .blur(radius: 70)
+                    .offset(x: 160, y: -90)
             }
+            .allowsHitTesting(false)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(.white.opacity(0.08), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
+        .animation(.easeInOut(duration: 0.25), value: status)
+    }
+    
+    @ViewBuilder
+    private var heroCenterContent: some View {
+        HStack {
+            Spacer()
+            if isRunning {
+                VStack(spacing: 6) {
+                    Image(systemName: "macwindow.on.rectangle")
+                        .font(.system(size: 30, weight: .light))
+                        .foregroundStyle(.white.opacity(0.9))
+                    Text("Windows가 별도 창에서 실행 중입니다")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.white.opacity(0.75))
+                    Button("Windows 창 보기") {
+                        backend.activateQemuWindow()
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .underline()
+                }
+            } else {
+                let isInstall = !isOSInstalled && !isPaused
+                let title = isPaused ? "재개" : (isInstall ? "설치 시작" : "Windows 시작")
+                let enabled = isPaused || backend.isQemuInstalled
+                Button {
+                    backend.guestBridge.lastGuestStatusMessage = ""
+                    if isPaused {
+                        backend.resumeVM(vm)
+                        localStatusMessage = "Windows 창이 다시 열리며 일시정지 상태에서 복귀했습니다."
+                    } else {
+                        localStatusMessage = "Windows 11 가상머신을 부팅하고 있습니다..."
+                        backend.startVM(vm)
+                    }
+                } label: {
+                    VStack(spacing: 10) {
+                        Circle()
+                            .fill(.white)
+                            .frame(width: 64, height: 64)
+                            .overlay(
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 24, weight: .bold))
+                                    .foregroundStyle(Color(red: 0.07, green: 0.36, blue: 0.82))
+                                    .offset(x: 2)
+                            )
+                            .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
+                        Text(title)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!enabled)
+                .opacity(enabled ? 1 : 0.45)
+                .help(enabled ? title : "먼저 가상화 엔진(QEMU)을 설치하세요")
+                .keyboardShortcut("r", modifiers: .command)
+            }
+            Spacer()
         }
     }
     
-    private var heroActionButtons: some View {
+    private var heroControlBar: some View {
         HStack(spacing: 8) {
             if isRunning {
-                Button("100% 창모드") {
+                HeroControlButton(title: "100% 창모드", systemImage: "macwindow") {
                     backend.guestBridge.lastGuestStatusMessage = ""
-                    localStatusMessage = "Windows 창을 1440×900 (100% 원래 크기)로 정렬했습니다."
+                    localStatusMessage = "Windows 창을 \(vm.displayResolution) (100% 원래 크기)로 정렬했습니다."
                     backend.exitFullscreenAndRestore100PercentWindow()
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.regular)
-                
-                Button("전체화면") {
+                HeroControlButton(title: "전체화면", systemImage: "arrow.up.left.and.arrow.down.right") {
                     backend.guestBridge.lastGuestStatusMessage = ""
                     localStatusMessage = "Windows 전체화면 모드를 전환했습니다."
                     backend.toggleQemuFullscreen()
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.regular)
-                
-                Button("일시정지") {
+                HeroControlButton(title: "일시정지", systemImage: "pause.fill") {
                     backend.pauseVM(vm)
-                    localStatusMessage = "Windows 창을 닫고 CPU(0%)와 메모리를 Mac에 반환했습니다."
+                    localStatusMessage = "Windows 창을 닫고 CPU와 메모리를 Mac에 반환했습니다."
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.regular)
-                
-                Button("종료", role: .destructive) {
-                    backend.guestBridge.lastGuestStatusMessage = ""
-                    localStatusMessage = "안전 종료 신호를 전송하고 있습니다..."
-                    backend.stopVM(vm, force: false)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Color(nsColor: .systemRed))
-                .controlSize(.regular)
-            } else if isPaused {
-                Button("Windows 재개") {
-                    backend.resumeVM(vm)
-                    localStatusMessage = "Windows 창이 다시 열리며 일시정지 상태에서 즉시 복귀했습니다."
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.regular)
-                
-                Button("종료", role: .destructive) {
-                    backend.guestBridge.lastGuestStatusMessage = ""
-                    localStatusMessage = "안전 종료 신호를 전송하고 있습니다..."
-                    backend.stopVM(vm, force: false)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.regular)
-            } else {
-                Button(isOSInstalled ? "Windows 시작" : "Windows 설치 시작") {
-                    backend.guestBridge.lastGuestStatusMessage = ""
-                    localStatusMessage = "Windows 11 가상머신을 부팅하고 있습니다..."
-                    backend.startVM(vm)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.regular)
-                .disabled(!backend.isQemuInstalled)
             }
-        }
-        .fixedSize(horizontal: true, vertical: false)
-    }
-    
-    // MARK: - 2. Dedicated Live Message Box (실시간 상태 메시지창)
-    
-    private var liveMessageBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "info.circle")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-            
-            Text(effectiveStatusMessage)
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            
             Spacer()
-            
-            Menu {
-                Section("가상머신 설정") {
-                    Button {
-                        activeSheet = .hardware
-                    } label: {
-                        Label("CPU · RAM · 하드웨어 설정", systemImage: "cpu")
-                    }
-                    
-                    Button {
-                        activeSheet = .integration
-                    } label: {
-                        Label("공유 폴더 & 포트포워딩 설정", systemImage: "folder.badge.person.crop")
-                    }
-                    
-                    Button {
-                        activeSheet = .isoWizard
-                    } label: {
-                        Label("Windows ISO 마운트 & 재설치 마법사", systemImage: "opticaldisc.fill")
-                    }
+            if isShuttingDown {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small).tint(.white)
+                    Text("Windows 종료 중...")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.85))
                 }
-                
-                Divider()
-                
-                Section("엔진 진단 & 개발자 도구") {
-                    Button {
-                        activeSheet = .monitoring
-                    } label: {
-                        Label("시스템 진단 & 실시간 모니터링", systemImage: "waveform.path.ecg")
-                    }
-                    
-                    Button {
-                        activeSheet = .console
-                    } label: {
-                        Label("QEMU 엔진 콘솔 로그", systemImage: "terminal")
-                    }
+                HeroControlButton(title: "강제 종료", systemImage: "bolt.slash", role: .destructive) {
+                    confirmForceStop = true
                 }
-            } label: {
-                Text("설정 · 진단 도구")
-                    .font(.system(size: 12))
+            } else {
+                HeroControlButton(title: "종료", systemImage: "power", role: .destructive) {
+                    backend.guestBridge.lastGuestStatusMessage = ""
+                    localStatusMessage = "Windows에 종료 신호를 보냈습니다. Windows가 스스로 종료되면 창이 닫힙니다."
+                    backend.stopVM(vm, force: false)
+                }
             }
-            .menuStyle(.borderedButton)
-            .controlSize(.small)
-            .fixedSize()
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(ObsidianTheme.cardSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(ObsidianTheme.glassBorder, lineWidth: 1)
-        )
     }
     
-    // MARK: - 3. Post-Install Native macOS System Settings Grouped Rows
+    // MARK: - 2. Spec Strip
     
-    private var postInstallBentoGrid: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("화면 및 전원 제어")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 4)
-                
-                VStack(spacing: 0) {
-                    settingsRow(
-                        icon: isPaused ? "play.circle" : "pause.circle",
-                        title: isPaused ? "Windows 재개 (Resume)" : "Windows 일시정지 (Mac 리소스 반환)",
-                        subtitle: isPaused ? "닫혀 있는 Windows 창을 다시 열고 작업을 즉시 이어갑니다" : "Windows 창을 닫고 CPU(0%)와 메모리를 Mac으로 반환합니다",
-                        buttonTitle: isPaused ? "재개" : "일시정지",
-                        isProminent: isPaused
-                    ) {
-                        if isPaused {
-                            backend.resumeVM(vm)
-                            localStatusMessage = "Windows 창이 다시 열리며 일시정지 상태에서 즉시 복귀했습니다."
-                        } else if isRunning {
-                            backend.pauseVM(vm)
-                            localStatusMessage = "Windows 창을 닫고 CPU(0%)와 메모리를 Mac에 반환했습니다."
-                        } else {
-                            localStatusMessage = "Windows가 실행 중일 때 일시정지 기능을 사용할 수 있습니다."
-                        }
+    private var specStrip: some View {
+        let usedGB = Double(vm.diskUsageBytes) / (1024 * 1024 * 1024)
+        let ratio = min(1, usedGB / Double(max(1, vm.diskSizeGB)))
+        return HStack(spacing: 10) {
+            SpecTile(icon: "cpu", label: "프로세서", value: "\(vm.cpuCores)코어")
+            SpecTile(icon: "memorychip", label: "메모리", value: "\(vm.memoryMB / 1024) GB")
+            SpecTile(icon: "internaldrive", label: "디스크", value: String(format: "%.1f / %d GB", usedGB, vm.diskSizeGB)) {
+                ProgressView(value: ratio)
+                    .progressViewStyle(.linear)
+                    .controlSize(.mini)
+                    .tint(ratio > 0.85 ? ObsidianTheme.amberStatus : Color.accentColor)
+            }
+            SpecTile(icon: "display", label: "해상도", value: vm.displayResolution.replacingOccurrences(of: "x", with: " × "))
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .contextMenu {
+            Button("하드웨어 설정...") { activeSheet = .hardware }
+        }
+    }
+    
+    // MARK: - 3. Quick Actions Grid
+    
+    private var quickActionsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: "빠른 작업")
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 270), spacing: 10)], spacing: 10) {
+                ActionTile(
+                    icon: "folder.fill",
+                    tint: .blue,
+                    title: "공유 폴더 열기",
+                    subtitle: isRunning ? "Finder와 Windows 탐색기에서 함께 엽니다" : "Mac Finder에서 Windows 공유 폴더를 엽니다"
+                ) {
+                    if let share = vm.sharedFolders.first {
+                        try? FileManager.default.createDirectory(atPath: share.hostPath, withIntermediateDirectories: true)
+                        NSWorkspace.shared.open(URL(fileURLWithPath: share.hostPath))
                     }
-                    
-                    Divider().padding(.leading, 44)
-                    
-                    settingsRow(
-                        icon: "macwindow",
-                        title: "100% 원래 창모드 복귀",
-                        subtitle: "전체화면을 해제하고 \(vm.displayResolution) 기본 창 크기로 화면 중앙에 정렬합니다",
-                        buttonTitle: "창모드 정렬"
-                    ) {
-                        backend.guestBridge.lastGuestStatusMessage = ""
-                        localStatusMessage = "Windows 창을 \(vm.displayResolution) (100% 원래 크기)로 정렬했습니다."
-                        backend.exitFullscreenAndRestore100PercentWindow()
-                    }
-                    
-                    Divider().padding(.leading, 44)
-                    
-                    settingsRow(
-                        icon: "arrow.up.left.and.arrow.down.right",
-                        title: "전체화면 전환",
-                        subtitle: "Mac 화면 전체를 Windows 화면으로 전환하거나 해제합니다",
-                        buttonTitle: "전체화면 전환"
-                    ) {
-                        backend.guestBridge.lastGuestStatusMessage = ""
-                        localStatusMessage = "Windows 전체화면 모드를 전환했습니다."
-                        backend.toggleQemuFullscreen()
+                    if isRunning {
+                        backend.sendCommandToWindowsGuest(for: vm, command: "OPEN_EXPLORER")
+                        localStatusMessage = "Mac Finder와 Windows 탐색기에서 공유 폴더를 열었습니다."
+                    } else {
+                        localStatusMessage = "Mac Finder에서 Windows 공유 폴더를 열었습니다."
                     }
                 }
-                .background(ObsidianTheme.cardSurface)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(ObsidianTheme.glassBorder, lineWidth: 1)
-                )
-            }
-            
-            VStack(alignment: .leading, spacing: 6) {
-                Text("파일 공유 및 시스템 최적화")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 4)
                 
-                VStack(spacing: 0) {
-                    settingsRow(
-                        icon: "folder",
-                        title: "Mac ↔ Windows 공유 폴더",
-                        subtitle: "Mac Finder와 Windows 탐색기 양쪽에서 공유 폴더를 엽니다",
-                        buttonTitle: "폴더 열기"
-                    ) {
-                        if let share = vm.sharedFolders.first {
-                            try? FileManager.default.createDirectory(atPath: share.hostPath, withIntermediateDirectories: true)
-                            NSWorkspace.shared.open(URL(fileURLWithPath: share.hostPath))
-                        }
-                        if isRunning {
-                            backend.sendCommandToWindowsGuest(for: vm, command: "OPEN_EXPLORER")
-                            localStatusMessage = "Mac Finder와 Windows 탐색기에서 공유 폴더를 열었습니다."
-                        } else {
-                            localStatusMessage = "Mac Finder에서 Windows 공유 폴더를 열었습니다."
-                        }
-                    }
-                    
-                    Divider().padding(.leading, 44)
-                    
-                    settingsRow(
-                        icon: "doc.on.clipboard",
-                        title: "Mac ↔ Windows 양방향 클립보드 자동 공유",
-                        subtitle: "Mac(⌘C)과 Windows(Ctrl+C)에서 복사한 텍스트가 양쪽 OS에 자동 동기화됩니다",
-                        buttonTitle: vm.enableClipboardSharing ? "활성화됨" : "켜기"
-                    ) {
-                        vm.enableClipboardSharing.toggle()
-                        store.updateVM(vm)
-                        localStatusMessage = vm.enableClipboardSharing ? "양방향 클립보드 자동 공유가 활성화되었습니다." : "양방향 클립보드 자동 공유가 해제되었습니다."
-                    }
-                    
-                    Divider().padding(.leading, 44)
-                    
-                    settingsRow(
-                        icon: "bolt",
-                        title: "Windows 초경량 다이어트",
-                        subtitle: "Windows 내 불필요한 백그라운드 앱 30종과 시각 효과를 정리합니다",
-                        buttonTitle: "다이어트 실행"
-                    ) {
-                        if isRunning {
-                            localStatusMessage = "Windows 화면 중앙에 초경량 다이어트 도구를 실행합니다..."
-                            backend.sendCommandToWindowsGuest(for: vm, command: "RUN_OPTIMIZER")
-                        } else if let share = vm.sharedFolders.first {
-                            localStatusMessage = "Windows 실행 중에 누르시면 화면에서 바로 실행됩니다."
-                            NSWorkspace.shared.selectFile(
-                                (share.hostPath as NSString).appendingPathComponent("2_Click_Windows_Diet_Turbo_Optimizer.bat"),
-                                inFileViewerRootedAtPath: share.hostPath
-                            )
-                        }
-                    }
-                    
-                    Divider().padding(.leading, 44)
-                    
-                    settingsRow(
-                        icon: "internaldrive",
-                        title: isCompactingDisk ? "가상 SSD 압축 진행 중..." : "가상 SSD 용량 회수",
-                        subtitle: "현재 \(vm.diskUsageGBString) 사용 중 · 빈 블록을 압축해 Mac 저장공간을 확보합니다",
-                        buttonTitle: isCompactingDisk ? "진행 중..." : "용량 회수"
-                    ) {
-                        guard !isRunning && !isPaused && !isCompactingDisk else {
-                            backend.guestBridge.lastGuestStatusMessage = ""
-                            localStatusMessage = "가상머신이 완전히 종료된 상태에서 SSD 용량 회수를 실행할 수 있습니다."
-                            return
-                        }
-                        isCompactingDisk = true
-                        localStatusMessage = "가상 SSD 빈 공간 압축을 진행하고 있습니다..."
-                        backend.compactVirtualDisk(for: vm) { msg in
-                            isCompactingDisk = false
-                            localStatusMessage = msg
-                        }
+                ActionTile(
+                    icon: "doc.on.clipboard.fill",
+                    tint: .purple,
+                    title: "클립보드 공유",
+                    subtitle: "Mac과 Windows에서 복사한 텍스트를 자동 동기화합니다",
+                    action: toggleClipboard
+                ) {
+                    Toggle("", isOn: Binding(
+                        get: { vm.enableClipboardSharing },
+                        set: { _ in toggleClipboard() }
+                    ))
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .labelsHidden()
+                }
+                
+                ActionTile(
+                    icon: "bolt.fill",
+                    tint: .orange,
+                    title: "Windows 다이어트",
+                    subtitle: isRunning ? "불필요한 앱 30종과 시각 효과를 정리합니다" : "실행 중에 누르면 Windows에서 바로 실행됩니다"
+                ) {
+                    if isRunning {
+                        localStatusMessage = "Windows 화면 중앙에 초경량 다이어트 도구를 실행합니다..."
+                        backend.sendCommandToWindowsGuest(for: vm, command: "RUN_OPTIMIZER")
+                    } else if let share = vm.sharedFolders.first {
+                        localStatusMessage = "Windows 실행 중에 누르시면 화면에서 바로 실행됩니다."
+                        NSWorkspace.shared.selectFile(
+                            (share.hostPath as NSString).appendingPathComponent("2_Click_Windows_Diet_Turbo_Optimizer.bat"),
+                            inFileViewerRootedAtPath: share.hostPath
+                        )
                     }
                 }
-                .background(ObsidianTheme.cardSurface)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(ObsidianTheme.glassBorder, lineWidth: 1)
-                )
-            }
-            
-            VStack(alignment: .leading, spacing: 6) {
-                Text("타임머신 스냅샷 및 복구")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 4)
                 
-                VStack(spacing: 0) {
-                    HStack(spacing: 12) {
+                ActionTile(
+                    icon: "arrow.down.right.and.arrow.up.left",
+                    tint: .teal,
+                    title: isCompactingDisk ? "디스크 압축 중..." : "디스크 용량 회수",
+                    subtitle: (isRunning || isPaused) ? "Windows를 종료한 뒤 사용할 수 있습니다" : "빈 블록을 압축해 Mac 저장공간을 확보합니다",
+                    isEnabled: !isRunning && !isPaused && !isCompactingDisk
+                ) {
+                    guard !isRunning && !isPaused && !isCompactingDisk else {
+                        backend.guestBridge.lastGuestStatusMessage = ""
+                        localStatusMessage = "가상머신이 완전히 종료된 상태에서 디스크 용량 회수를 실행할 수 있습니다."
+                        return
+                    }
+                    isCompactingDisk = true
+                    localStatusMessage = "가상 디스크 빈 공간 압축을 진행하고 있습니다..."
+                    backend.compactVirtualDisk(for: vm) { msg in
+                        isCompactingDisk = false
+                        localStatusMessage = msg
+                    }
+                } accessory: {
+                    if isCompactingDisk {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+            }
+        }
+    }
+    
+    private func toggleClipboard() {
+        vm.enableClipboardSharing.toggle()
+        store.updateVM(vm)
+        localStatusMessage = vm.enableClipboardSharing ? "양방향 클립보드 공유가 켜졌습니다." : "양방향 클립보드 공유가 꺼졌습니다."
+    }
+    
+    // MARK: - 4. Snapshot
+    
+    private var snapshotSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: "스냅샷")
+            HStack(spacing: 12) {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.green.gradient)
+                    .frame(width: 32, height: 32)
+                    .overlay(
                         Image(systemName: "clock.arrow.circlepath")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 24, alignment: .center)
-                        
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("APFS 무용량 즉시 스냅샷 (0.01초 체크포인트)")
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                            Text(backend.snapshotInfoString(for: vm))
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        
-                        Spacer(minLength: 12)
-                        
-                        HStack(spacing: 8) {
-                            Button("스냅샷 저장") {
-                                backend.createAPFSSnapshot(for: vm) { msg in
-                                    localStatusMessage = msg
-                                }
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            
-                            if backend.hasSnapshot(for: vm) {
-                                Button("스냅샷 복원") {
-                                    backend.restoreAPFSSnapshot(for: vm) { msg in
-                                        localStatusMessage = msg
-                                    }
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                            }
-                        }
-                        .fixedSize()
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 11)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.white)
+                    )
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(backend.hasSnapshot(for: vm) ? "복원 지점 있음" : "복원 지점 없음")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text(backend.snapshotInfoString(for: vm))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
                 }
-                .background(ObsidianTheme.cardSurface)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(ObsidianTheme.glassBorder, lineWidth: 1)
-                )
+                Spacer(minLength: 12)
+                if backend.hasSnapshot(for: vm) {
+                    Button("복원...") {
+                        confirmRestore = true
+                    }
+                    .controlSize(.regular)
+                }
+                Button("지금 저장") {
+                    backend.createAPFSSnapshot(for: vm) { msg in
+                        localStatusMessage = msg
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.regular)
             }
+            .padding(14)
+            .background(ObsidianTheme.cardSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(ObsidianTheme.glassBorder.opacity(0.7), lineWidth: 1)
+            )
         }
     }
     
-    private func settingsRow(
-        icon: String,
-        title: String,
-        subtitle: String,
-        buttonTitle: String,
-        isProminent: Bool = false,
-        action: @escaping () -> Void
-    ) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.secondary)
-                .frame(width: 24, alignment: .center)
-            
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Text(subtitle)
+    // MARK: - 5. Status Bar & Toolbar Menu
+    
+    private var statusBar: some View {
+        VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 8) {
+                Circle().fill(statusColor).frame(width: 6, height: 6)
+                Text(effectiveStatusMessage)
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .truncationMode(.tail)
+                    .textSelection(.enabled)
+                Spacer()
+                if backend.guestBridge.isAgentConnected && isRunning {
+                    Label("게스트 에이전트 연결됨", systemImage: "link")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
             }
-            
-            Spacer(minLength: 12)
-            
-            if isProminent {
-                Button(buttonTitle, action: action)
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .fixedSize()
-            } else {
-                Button(buttonTitle, action: action)
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .fixedSize()
-            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 7)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
+        .background(.bar)
+    }
+    
+    private var settingsMenu: some View {
+        Menu {
+            Section("가상머신 설정") {
+                Button {
+                    activeSheet = .hardware
+                } label: {
+                    Label("하드웨어 (CPU · RAM · 해상도)", systemImage: "cpu")
+                }
+                Button {
+                    activeSheet = .integration
+                } label: {
+                    Label("공유 폴더 & 네트워크", systemImage: "folder.badge.person.crop")
+                }
+                Button {
+                    activeSheet = .isoWizard
+                } label: {
+                    Label("ISO 마운트 & 재설치", systemImage: "opticaldisc")
+                }
+            }
+            Section("진단") {
+                Button {
+                    activeSheet = .monitoring
+                } label: {
+                    Label("시스템 진단 & 모니터링", systemImage: "waveform.path.ecg")
+                }
+                Button {
+                    activeSheet = .console
+                } label: {
+                    Label("QEMU 콘솔 로그", systemImage: "terminal")
+                }
+            }
+        } label: {
+            Label("설정", systemImage: "slider.horizontal.3")
+        }
+        .help("가상머신 설정 및 진단 도구")
     }
     
     // MARK: - Pre-Install Onboarding Wizard
@@ -849,7 +814,7 @@ struct VMDetailView: View {
             }
             .frame(height: 280)
             .background(Color.black.opacity(0.6))
-            .foregroundStyle(.white.opacity(0.85))
+            .foregroundStyle(Color(white: 0.88))
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(ObsidianTheme.glassBorder, lineWidth: 1))
         }

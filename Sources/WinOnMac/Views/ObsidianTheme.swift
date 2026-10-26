@@ -80,3 +80,201 @@ struct PrismEmblemView: View {
         .frame(width: size, height: size)
     }
 }
+
+// MARK: - Hero Screen Surfaces
+
+extension ObsidianTheme {
+    /// Windows 11 "Bloom" inspired blue used when the VM is live
+    static let heroLive = LinearGradient(
+        colors: [
+            Color(red: 0.03, green: 0.16, blue: 0.42),
+            Color(red: 0.07, green: 0.36, blue: 0.82),
+            Color(red: 0.36, green: 0.64, blue: 0.98)
+        ],
+        startPoint: .bottomLeading,
+        endPoint: .topTrailing
+    )
+    
+    /// Muted slate used when the VM is powered off
+    static let heroIdle = LinearGradient(
+        colors: [
+            Color(red: 0.09, green: 0.11, blue: 0.16),
+            Color(red: 0.16, green: 0.20, blue: 0.29)
+        ],
+        startPoint: .bottomLeading,
+        endPoint: .topTrailing
+    )
+}
+
+/// Four-pane Windows-style glyph drawn with shapes (no trademarked artwork)
+struct WindowsGlyph: View {
+    var size: CGFloat = 18
+    var color: Color = .white
+    
+    var body: some View {
+        let gap = max(1.5, size * 0.08)
+        let pane = (size - gap) / 2
+        VStack(spacing: gap) {
+            HStack(spacing: gap) {
+                RoundedRectangle(cornerRadius: size * 0.04).frame(width: pane, height: pane)
+                RoundedRectangle(cornerRadius: size * 0.04).frame(width: pane, height: pane)
+            }
+            HStack(spacing: gap) {
+                RoundedRectangle(cornerRadius: size * 0.04).frame(width: pane, height: pane)
+                RoundedRectangle(cornerRadius: size * 0.04).frame(width: pane, height: pane)
+            }
+        }
+        .foregroundStyle(color)
+        .frame(width: size, height: size)
+    }
+}
+
+/// Small rounded app-style tile with the Windows glyph, used in the sidebar
+struct VMTileIcon: View {
+    var isLive: Bool
+    var size: CGFloat = 28
+    
+    var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+            .fill(isLive ? ObsidianTheme.heroLive : ObsidianTheme.heroIdle)
+            .overlay(WindowsGlyph(size: size * 0.46))
+            .frame(width: size, height: size)
+            .shadow(color: .black.opacity(0.12), radius: 1, y: 0.5)
+    }
+}
+
+/// Glass capsule control used on top of the hero screen
+struct HeroControlButton: View {
+    let title: String
+    let systemImage: String
+    var role: ButtonRole? = nil
+    let action: () -> Void
+    @State private var isHovered = false
+    
+    var body: some View {
+        Button(role: role, action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.system(size: 12, weight: .medium))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .foregroundStyle(role == .destructive ? Color(red: 1, green: 0.62, blue: 0.6) : .white)
+                .background(.white.opacity(isHovered ? 0.24 : 0.14), in: Capsule())
+                .overlay(Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .animation(.easeOut(duration: 0.12), value: isHovered)
+    }
+}
+
+/// Clickable feature tile for the quick-action grid
+struct ActionTile<Accessory: View>: View {
+    let icon: String
+    let tint: Color
+    let title: String
+    let subtitle: String
+    var isEnabled: Bool = true
+    let action: () -> Void
+    @ViewBuilder var accessory: () -> Accessory
+    @State private var isHovered = false
+    
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 12) {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(tint.gradient)
+                    .frame(width: 32, height: 32)
+                    .overlay(
+                        Image(systemName: icon)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.white)
+                    )
+                
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text(subtitle)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
+                }
+                
+                Spacer(minLength: 4)
+                accessory()
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, minHeight: 76, alignment: .topLeading)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(isHovered && isEnabled ? Color.primary.opacity(0.05) : Color.clear)
+            )
+            .background(ObsidianTheme.cardSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(ObsidianTheme.glassBorder.opacity(0.7), lineWidth: 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .opacity(isEnabled ? 1 : 0.5)
+        .onHover { isHovered = $0 }
+        .animation(.easeOut(duration: 0.12), value: isHovered)
+    }
+}
+
+extension ActionTile where Accessory == EmptyView {
+    init(icon: String, tint: Color, title: String, subtitle: String, isEnabled: Bool = true, action: @escaping () -> Void) {
+        self.init(icon: icon, tint: tint, title: title, subtitle: subtitle, isEnabled: isEnabled, action: action, accessory: { EmptyView() })
+    }
+}
+
+/// Compact spec tile (CPU / RAM / Disk / Display)
+struct SpecTile<Footer: View>: View {
+    let icon: String
+    let label: String
+    let value: String
+    @ViewBuilder var footer: () -> Footer
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(label, systemImage: icon)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            footer()
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(ObsidianTheme.cardSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(ObsidianTheme.glassBorder.opacity(0.7), lineWidth: 1)
+        )
+    }
+}
+
+extension SpecTile where Footer == EmptyView {
+    init(icon: String, label: String, value: String) {
+        self.init(icon: icon, label: label, value: value, footer: { EmptyView() })
+    }
+}
+
+/// Section title used above card groups
+struct SectionHeader: View {
+    let title: String
+    var body: some View {
+        Text(title)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(.primary)
+            .padding(.leading, 2)
+    }
+}

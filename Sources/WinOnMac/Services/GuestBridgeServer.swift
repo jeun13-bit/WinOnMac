@@ -118,7 +118,7 @@ final class GuestBridgeServer: ObservableObject {
         }
     }
     
-    // MARK: - Lightweight POSIX TCP/HTTP Server (0.0.0.0:18991 -> Guest 10.0.2.2:18991)
+    // MARK: - Lightweight POSIX TCP/HTTP Server (127.0.0.1:18991 <- Guest 10.0.2.2:18991)
     
     private func startHTTPListener() {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
@@ -132,7 +132,9 @@ final class GuestBridgeServer: ObservableObject {
         addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         addr.sin_family = sa_family_t(AF_INET)
         addr.sin_port = Self.port.bigEndian
-        addr.sin_addr.s_addr = INADDR_ANY
+        // Loopback only: QEMU user-mode networking maps the guest's 10.0.2.2 to the host's 127.0.0.1,
+        // so the guest still reaches us while other machines on the LAN cannot read or write the clipboard.
+        addr.sin_addr.s_addr = in_addr_t(INADDR_LOOPBACK).bigEndian
         
         let bindRes = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {

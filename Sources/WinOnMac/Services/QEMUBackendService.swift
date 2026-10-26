@@ -14,6 +14,8 @@ class QEMUBackendService: ObservableObject {
     @Published var vmLogs: [UUID: String] = [:]
     @Published var isInstallingEngine: Bool = false
     @Published var engineInstallLog: String = ""
+    /// VMs that received an ACPI shutdown request and are waiting for Windows to power off
+    @Published var shuttingDownVMs: Set<UUID> = []
     
     let baseStorageDir: URL
     let diagnostics: DiagnosticsService
@@ -646,6 +648,7 @@ class QEMUBackendService: ObservableObject {
             Task { @MainActor in
                 service.runningProcesses.removeValue(forKey: vmID)
                 service.cachedReattachedPIDs.removeValue(forKey: vmID)
+                service.shuttingDownVMs.remove(vmID)
                 if let tpm = service.tpmProcesses.removeValue(forKey: vmID), tpm.isRunning {
                     tpm.terminate()
                 }
@@ -683,37 +686,46 @@ class QEMUBackendService: ObservableObject {
     }
     
     func stopVM(_ config: VMConfig, force: Bool = false) {
-        appendLog(for: config.id, force ? "강제 종료 요청..." : "안전 종료 요청...")
-        
-        if let proc = runningProcesses[config.id] {
-            if force {
+        if force {
+            appendLog(for: config.id, "강제 종료 요청...")
+            if let proc = runningProcesses[config.id] {
                 proc.terminate()
             } else {
-                sendQMPQuit(socketPath: config.qmpSocketPath)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                    if proc.isRunning {
-                        proc.terminate()
-                    }
+                let diskPath = config.diskImagePath
+                DispatchQueue.global().asyncAfter(deadline: .now() + 0.05) {
+                    let task = Process()
+                    task.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
+                    task.arguments = ["-f", diskPath]
+                    try? task.run()
                 }
             }
-        } else {
-            if !force {
-                sendQMPQuit(socketPath: config.qmpSocketPath)
+            if let tpm = tpmProcesses[config.id] {
+                tpm.terminate()
             }
-            let diskPath = config.diskImagePath
-            DispatchQueue.global().asyncAfter(deadline: .now() + (force ? 0.05 : 0.6)) {
-                let task = Process()
-                task.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
-                task.arguments = ["-f", diskPath]
-                try? task.run()
-            }
+            shuttingDownVMs.remove(config.id)
+            cachedReattachedPIDs.removeValue(forKey: config.id)
+            diagnostics.notifyVMStopped(vmID: config.id)
+            vmStatuses[config.id] = .stopped
+            return
         }
-        if let tpm = tpmProcesses[config.id] {
-            tpm.terminate()
+        
+        // Graceful path: ask Windows to shut itself down via ACPI. QEMU exits on its own once the
+        // guest powers off, and the termination handler / process monitor flips the status to .stopped.
+        appendLog(for: config.id, "안전 종료 요청 (ACPI 전원 버튼)...")
+        let wasPaused = (vmStatuses[config.id] == .paused)
+        if wasPaused {
+            // A paused guest cannot react to the power button, so resume it first
+            resumeVM(config)
         }
-        cachedReattachedPIDs.removeValue(forKey: config.id)
-        diagnostics.notifyVMStopped(vmID: config.id)
-        vmStatuses[config.id] = .stopped
+        sendQMPPowerdown(socketPath: config.qmpSocketPath)
+        shuttingDownVMs.insert(config.id)
+        
+        let vmID = config.id
+        DispatchQueue.main.asyncAfter(deadline: .now() + 90) { [weak self] in
+            guard let self = self, self.shuttingDownVMs.contains(vmID) else { return }
+            self.appendLog(for: vmID, "Windows가 90초 안에 종료되지 않았습니다. 저장하지 않은 작업이 있는지 확인하거나 [강제 종료]를 사용하세요.")
+            self.guestBridge.lastGuestStatusMessage = "Windows가 아직 종료 중입니다. 응답이 없으면 [강제 종료]를 사용하세요."
+        }
     }
     
     func pauseVM(_ config: VMConfig) {
@@ -843,8 +855,8 @@ class QEMUBackendService: ObservableObject {
         return nil
     }
     
-    func sendQMPQuit(socketPath: String) {
-        QMPClient.executeCommands([#"{"execute":"quit"}"#], socketPath: socketPath)
+    func sendQMPPowerdown(socketPath: String) {
+        QMPClient.executeCommands([#"{"execute":"system_powerdown"}"#], socketPath: socketPath)
     }
     
     func cleanupOrphanedQemu(for config: VMConfig) {
@@ -876,6 +888,7 @@ class QEMUBackendService: ObservableObject {
             
             let qmpSock = "/tmp/winonmac-\(vmID.uuidString.prefix(8))-qmp.sock"
             guard fm.fileExists(atPath: qmpSock) else {
+                shuttingDownVMs.remove(vmID)
                 if vmStatuses[vmID] == .running || vmStatuses[vmID] == .paused {
                     vmStatuses[vmID] = .stopped
                     diagnostics.notifyVMStopped(vmID: vmID)
@@ -890,6 +903,7 @@ class QEMUBackendService: ObservableObject {
                     diagnostics.notifyVMStarted(vmID: vmID, qemuPID: pid, tpmPID: nil)
                 }
             } else if vmStatuses[vmID] == .running || vmStatuses[vmID] == .paused {
+                shuttingDownVMs.remove(vmID)
                 vmStatuses[vmID] = .stopped
                 diagnostics.notifyVMStopped(vmID: vmID)
             }
@@ -963,8 +977,17 @@ class QEMUBackendService: ObservableObject {
                 try proc.run()
                 proc.waitUntilExit()
                 if proc.terminationStatus == 0 && FileManager.default.fileExists(atPath: tempPath) {
-                    try? FileManager.default.removeItem(atPath: diskPath)
-                    try FileManager.default.moveItem(atPath: tempPath, toPath: diskPath)
+                    // Atomic swap: the original disk stays in place until the compacted copy replaces it,
+                    // so a failure here leaves the VM bootable instead of deleting its only disk image.
+                    do {
+                        _ = try FileManager.default.replaceItemAt(
+                            URL(fileURLWithPath: diskPath),
+                            withItemAt: URL(fileURLWithPath: tempPath)
+                        )
+                    } catch {
+                        try? FileManager.default.removeItem(atPath: tempPath)
+                        throw error
+                    }
                     let afterBytes = (try? FileManager.default.attributesOfItem(atPath: diskPath)[.size] as? Int64) ?? 0
                     let bGB = Double(beforeBytes) / (1024*1024*1024)
                     let aGB = Double(afterBytes) / (1024*1024*1024)

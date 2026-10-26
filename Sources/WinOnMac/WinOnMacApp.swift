@@ -5,7 +5,8 @@ struct ContentView: View {
     @ObservedObject var backend: QEMUBackendService
     @StateObject private var store: VMStore
     @State private var showCreateWizard = false
-    
+    @State private var pendingDeleteID: UUID?
+
     init() {
         let b = QEMUBackendService.shared
         self.backend = b
@@ -25,8 +26,8 @@ struct ContentView: View {
                                         NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: vm.vmDirectoryPath)
                                     }
                                     Divider()
-                                    Button("가상머신 삭제", role: .destructive) {
-                                        store.deleteVM(vm.id)
+                                    Button("가상머신 삭제...", role: .destructive) {
+                                        pendingDeleteID = vm.id
                                     }
                                 }
                         }
@@ -49,7 +50,7 @@ struct ContentView: View {
                     
                     if let selectedID = store.selectedVMID, store.vms.count > 1 {
                         Button(role: .destructive) {
-                            store.deleteVM(selectedID)
+                            pendingDeleteID = selectedID
                         } label: {
                             Image(systemName: "minus")
                                 .font(.system(size: 12))
@@ -81,6 +82,19 @@ struct ContentView: View {
         .sheet(isPresented: $showCreateWizard) {
             CreateVMWizardView(store: store)
         }
+        .confirmationDialog(
+            "가상머신을 삭제할까요?",
+            isPresented: Binding(get: { pendingDeleteID != nil }, set: { if !$0 { pendingDeleteID = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("삭제", role: .destructive) {
+                if let id = pendingDeleteID { store.deleteVM(id) }
+                pendingDeleteID = nil
+            }
+            Button("취소", role: .cancel) { pendingDeleteID = nil }
+        } message: {
+            Text("Windows 디스크, 스냅샷, 공유 폴더를 포함한 가상머신 폴더 전체가 삭제되며 되돌릴 수 없습니다.")
+        }
     }
     
     private func vmSidebarRow(for vm: VMConfig) -> some View {
@@ -89,14 +103,11 @@ struct ContentView: View {
         let isPaused = (status == .paused)
         let installed = vm.isOSInstalled
         let dotColor: Color = isRunning ? Color(nsColor: .systemGreen) : (isPaused ? Color(nsColor: .systemOrange) : .secondary.opacity(0.5))
-        let statusLabel: String = isRunning ? "실행 중" : (isPaused ? "일시정지됨" : (installed ? "정지됨 · \(vm.diskUsageGBString)" : "설치 필요"))
+        let statusLabel: String = isRunning ? "실행 중" : (isPaused ? "일시정지됨" : (installed ? "꺼짐 · \(vm.diskUsageGBString)" : "설치 필요"))
         
-        return HStack(spacing: 9) {
-            Image(systemName: "desktopcomputer")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.primary)
-                .frame(width: 22)
-            
+        return HStack(spacing: 10) {
+            VMTileIcon(isLive: isRunning || isPaused, size: 30)
+
             VStack(alignment: .leading, spacing: 2) {
                 Text(vm.name)
                     .font(.system(size: 13, weight: .medium))
