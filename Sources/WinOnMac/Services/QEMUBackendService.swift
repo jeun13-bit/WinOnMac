@@ -58,6 +58,94 @@ class QEMUBackendService: ObservableObject {
         return nil
     }
     
+    // MARK: - "Windows" Display Host
+    
+    static let displayHostBundleID = "com.jjshim.WinOnMac.WindowsDisplay"
+    
+    /// Wraps the Homebrew QEMU binary in a small "Windows.app" bundle so the VM window shows up as
+    /// "Windows" in the Dock, menu bar, ⌘-Tab and Activity Monitor instead of "qemu-system-aarch64".
+    /// Rebuilt automatically when the source binary changes (e.g. after `brew upgrade`).
+    /// Returns the original binary path if anything goes wrong, so booting never depends on it.
+    func displayHostExecutable(for qemuExec: String) -> String {
+        let fm = FileManager.default
+        let sourcePath = URL(fileURLWithPath: qemuExec).resolvingSymlinksInPath().path
+        guard let attrs = try? fm.attributesOfItem(atPath: sourcePath),
+              let size = attrs[.size] as? Int64,
+              let mtime = attrs[.modificationDate] as? Date,
+              let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return qemuExec
+        }
+        
+        let binaryName = URL(fileURLWithPath: qemuExec).lastPathComponent
+        let bundleURL = support.appendingPathComponent("WinOnMac/Engine/\(binaryName)/Windows.app", isDirectory: true)
+        let execURL = bundleURL.appendingPathComponent("Contents/MacOS/Windows")
+        let stampURL = bundleURL.appendingPathComponent("Contents/Resources/source-stamp")
+        let stamp = "\(sourcePath)|\(size)|\(Int(mtime.timeIntervalSince1970))"
+        
+        if fm.isExecutableFile(atPath: execURL.path),
+           (try? String(contentsOf: stampURL, encoding: .utf8)) == stamp {
+            return execURL.path
+        }
+        
+        do {
+            try? fm.removeItem(at: bundleURL)
+            try fm.createDirectory(at: execURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fm.createDirectory(at: stampURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fm.copyItem(atPath: sourcePath, toPath: execURL.path)
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: execURL.path)
+            
+            let plist: [String: Any] = [
+                "CFBundleExecutable": "Windows",
+                "CFBundleIdentifier": Self.displayHostBundleID,
+                "CFBundleName": "Windows",
+                "CFBundleDisplayName": "Windows",
+                "CFBundlePackageType": "APPL",
+                "LSMinimumSystemVersion": "14.0",
+                "NSHighResolutionCapable": true
+            ]
+            let plistData = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+            try plistData.write(to: bundleURL.appendingPathComponent("Contents/Info.plist"))
+            
+            // HVF needs the hypervisor entitlement; re-sign the bundle ad-hoc with it
+            let entitlements = #"<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>com.apple.security.hypervisor</key><true/></dict></plist>"#
+            let entURL = fm.temporaryDirectory.appendingPathComponent("winonmac-hvf-\(UUID().uuidString).plist")
+            try entitlements.write(to: entURL, atomically: true, encoding: .utf8)
+            defer { try? fm.removeItem(at: entURL) }
+            
+            let sign = Process()
+            sign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+            sign.arguments = ["--force", "--sign", "-", "--entitlements", entURL.path, bundleURL.path]
+            sign.standardOutput = FileHandle.nullDevice
+            sign.standardError = FileHandle.nullDevice
+            try sign.run()
+            sign.waitUntilExit()
+            guard sign.terminationStatus == 0 else {
+                throw NSError(domain: "WinOnMac", code: 30, userInfo: [NSLocalizedDescriptionKey: "codesign 실패 (\(sign.terminationStatus))"])
+            }
+            
+            try stamp.write(to: stampURL, atomically: true, encoding: .utf8)
+            return execURL.path
+        } catch {
+            try? fm.removeItem(at: bundleURL)
+            diagnostics.record(vm: nil, component: "Engine", severity: .warning, message: "Windows 표시용 앱 번들 생성 실패 · 기본 엔진으로 실행합니다", rawDetail: error.localizedDescription)
+            return qemuExec
+        }
+    }
+    
+    /// QEMU looks for ROMs/keymaps relative to its own executable, which moves inside the wrapper bundle
+    private func qemuDataDir(for qemuExec: String) -> String? {
+        let resolved = URL(fileURLWithPath: qemuExec).resolvingSymlinksInPath()
+        let dataDir = resolved.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("share/qemu").path
+        return FileManager.default.fileExists(atPath: dataDir) ? dataDir : nil
+    }
+    
+    private func isDisplayHost(_ app: NSRunningApplication) -> Bool {
+        if app.bundleIdentifier == Self.displayHostBundleID { return true }
+        let name = (app.localizedName ?? "").lowercased()
+        let exec = (app.executableURL?.lastPathComponent ?? "").lowercased()
+        return name.contains("qemu") || exec.contains("qemu")
+    }
+    
     func checkEnvironment() {
         let primaryBinary = HostHardwareProfile.isAppleSilicon ? "qemu-system-aarch64" : "qemu-system-x86_64"
         if let qemuPath = findExecutable(primaryBinary) ?? findExecutable("qemu-system-aarch64") ?? findExecutable("qemu-system-x86_64") {
@@ -72,10 +160,10 @@ class QEMUBackendService: ObservableObject {
                 task.waitUntilExit()
                 let data = pipe.fileHandleForReading.readDataToEndOfFile()
                 if let out = String(data: data, encoding: .utf8)?.components(separatedBy: .newlines).first {
-                    qemuVersion = out
+                    qemuVersion = out.replacingOccurrences(of: "QEMU emulator version", with: "가상화 엔진")
                 }
             } catch {
-                qemuVersion = "QEMU 설치됨"
+                qemuVersion = "가상화 엔진 설치됨"
             }
         } else {
             isQemuInstalled = false
@@ -430,7 +518,7 @@ class QEMUBackendService: ObservableObject {
         }
         
         args += [
-            "-display", "cocoa,show-cursor=on,zoom-to-fit=on,full-screen=off,swap-opt-cmd=off",
+            "-display", "cocoa,show-cursor=off,zoom-to-fit=on,full-screen=off,swap-opt-cmd=off",
             "-device", "qemu-xhci,id=xhci",
             "-device", "usb-kbd",
             "-device", "usb-tablet"
@@ -446,7 +534,7 @@ class QEMUBackendService: ObservableObject {
         
         args += [
             "-drive", "file=\(config.diskImagePath),format=qcow2,if=none,id=nvme0,cache=writeback,aio=threads,l2-cache-size=32M,detect-zeroes=unmap,discard=unmap",
-            "-device", "nvme,drive=nvme0,serial=winonmac-nvme0,bootindex=1",
+            "-device", "nvme,drive=nvme0,serial=winonmac-nvme0,model=WinOnMac NVMe,bootindex=1",
             "-device", "virtio-balloon-pci,deflate-on-oom=on,free-page-reporting=on",
             "-device", "virtio-rng-pci"
         ]
@@ -474,7 +562,7 @@ class QEMUBackendService: ObservableObject {
             if let firstShare = config.sharedFolders.first, FileManager.default.fileExists(atPath: firstShare.hostPath) {
                 let rwFlag = firstShare.readOnly ? "ro" : "rw"
                 args += [
-                    "-drive", "file=fat:\(rwFlag):\(firstShare.hostPath),format=raw,if=none,id=share0",
+                    "-drive", "file=fat:\(rwFlag):\(firstShare.hostPath),format=raw,if=none,id=share0,file.label=MAC SHARED",
                     "-device", "usb-storage,drive=share0"
                 ]
             }
@@ -596,9 +684,13 @@ class QEMUBackendService: ObservableObject {
             }
         }
         
-        let args = buildQemuArguments(for: config)
+        var args = buildQemuArguments(for: config)
+        let hostExec = displayHostExecutable(for: qemuExec)
+        if hostExec != qemuExec, let dataDir = qemuDataDir(for: qemuExec) {
+            args = ["-L", dataDir] + args
+        }
         let qemuProc = Process()
-        qemuProc.executableURL = URL(fileURLWithPath: qemuExec)
+        qemuProc.executableURL = URL(fileURLWithPath: hostExec)
         qemuProc.arguments = args
         
         var env = ProcessInfo.processInfo.environment
@@ -911,23 +1003,15 @@ class QEMUBackendService: ObservableObject {
     }
     
     func activateQemuWindow() {
-        for app in NSWorkspace.shared.runningApplications {
-            let name = (app.localizedName ?? "").lowercased()
-            let exec = (app.executableURL?.lastPathComponent ?? "").lowercased()
-            if name.contains("qemu") || exec.contains("qemu") {
-                app.unhide()
-                app.activate(options: [.activateAllWindows])
-            }
+        for app in NSWorkspace.shared.runningApplications where isDisplayHost(app) {
+            app.unhide()
+            app.activate(options: [.activateAllWindows])
         }
     }
     
     func hideQemuWindow() {
-        for app in NSWorkspace.shared.runningApplications {
-            let name = (app.localizedName ?? "").lowercased()
-            let exec = (app.executableURL?.lastPathComponent ?? "").lowercased()
-            if name.contains("qemu") || exec.contains("qemu") {
-                app.hide()
-            }
+        for app in NSWorkspace.shared.runningApplications where isDisplayHost(app) {
+            app.hide()
         }
     }
     

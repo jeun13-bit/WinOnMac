@@ -29,7 +29,7 @@ struct VMDetailView: View {
             case .integration: return "Mac ↔ Windows 공유 폴더 & 네트워크"
             case .isoWizard: return "Windows ISO 마운트 & OS 재설치 마법사"
             case .monitoring: return "시스템 진단 & 실시간 텔레메트리"
-            case .console: return "QEMU 하이퍼바이저 엔진 콘솔 로그"
+            case .console: return "가상화 엔진 로그"
             }
         }
         
@@ -317,7 +317,7 @@ struct VMDetailView: View {
                 .buttonStyle(.plain)
                 .disabled(!enabled)
                 .opacity(enabled ? 1 : 0.45)
-                .help(enabled ? title : "먼저 가상화 엔진(QEMU)을 설치하세요")
+                .help(enabled ? title : "먼저 가상화 엔진을 설치하세요")
                 .keyboardShortcut("r", modifiers: .command)
             }
             Spacer()
@@ -576,7 +576,7 @@ struct VMDetailView: View {
                 Button {
                     activeSheet = .console
                 } label: {
-                    Label("QEMU 콘솔 로그", systemImage: "terminal")
+                    Label("엔진 로그", systemImage: "terminal")
                 }
             }
         } label: {
@@ -595,7 +595,7 @@ struct VMDetailView: View {
                         .font(.title2)
                         .foregroundStyle(backend.isQemuInstalled ? .green : .orange)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(backend.isQemuInstalled ? "1단계 완료: QEMU & Apple HVF 엔진 준비됨" : "1단계: 가상화 엔진 원클릭 설치 필요")
+                        Text(backend.isQemuInstalled ? "1단계 완료: 가상화 엔진 준비됨" : "1단계: 가상화 엔진 원클릭 설치 필요")
                             .font(.headline)
                             .foregroundStyle(.primary)
                         Text(backend.qemuVersion)

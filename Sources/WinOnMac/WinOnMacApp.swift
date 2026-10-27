@@ -147,7 +147,7 @@ struct WinOnMacApp: App {
                 QEMUBackendService.shared.resumeAnyActiveVM()
             }
             Divider()
-            Button("100% 창모드 정렬 (1440×900 1:1 픽셀)") {
+            Button("100% 창모드 정렬 (1:1 픽셀)") {
                 QEMUBackendService.shared.exitFullscreenAndRestore100PercentWindow()
             }
             Button("전체화면 전환") {

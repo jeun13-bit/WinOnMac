@@ -81,10 +81,18 @@
     NSScreen *screen = win.screen ?: [NSScreen mainScreen];
     NSRect visible = screen ? screen.visibleFrame : NSMakeRect(0, 0, 1440, 900);
     
+    // QEMU maps absolute mouse input with a single height-based scale factor, so the window must keep
+    // the guest's real aspect ratio or the pointer drifts horizontally. QEMU stores the guest's current
+    // resolution in contentAspectRatio; prefer it over the configured size (Windows may run another mode).
+    NSSize guest = win.contentAspectRatio;
     const char *envW = getenv("WINONMAC_TARGET_WIDTH");
     const char *envH = getenv("WINONMAC_TARGET_HEIGHT");
     CGFloat desiredW = (envW && atoi(envW) >= 800) ? (CGFloat)atoi(envW) : 1440.0;
     CGFloat desiredH = (envH && atoi(envH) >= 600) ? (CGFloat)atoi(envH) : 900.0;
+    if (guest.width >= 320 && guest.height >= 200) {
+        desiredW = guest.width;
+        desiredH = guest.height;
+    }
     
     CGFloat maxW = visible.size.width - 36.0;
     CGFloat maxH = visible.size.height - 56.0;
@@ -302,8 +310,85 @@ static BOOL winOnMac_windowShouldClose(id self, SEL _cmd, id sender) {
     }
 }
 
+// MARK: - Hide the QEMU brand (window title, app menu, Dock icon)
+
+static IMP winOnMac_originalSetTitle = NULL;
+
+static void winOnMac_setTitle(id self, SEL _cmd, NSString *title) {
+    // QEMU rewrites the title on mouse grab ("QEMU - (Press ⌃⌥G ...)"); always keep it as "Windows"
+    if ([title hasPrefix:@"QEMU"]) {
+        title = @"Windows";
+    }
+    ((void (*)(id, SEL, NSString *))winOnMac_originalSetTitle)(self, _cmd, title);
+}
+
+- (void)installWindowTitleOverride {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        Method m = class_getInstanceMethod([NSWindow class], @selector(setTitle:));
+        if (m) {
+            winOnMac_originalSetTitle = method_setImplementation(m, (IMP)winOnMac_setTitle);
+        }
+    });
+    NSWindow *win = [self qemuMainWindow];
+    if (win) {
+        win.title = @"Windows";
+    }
+}
+
+- (void)rebrandMenu:(NSMenu *)menu {
+    for (NSMenuItem *item in menu.itemArray) {
+        if ([item.title hasPrefix:@"About QEMU"]) {
+            item.hidden = YES;
+        } else if ([item.title hasPrefix:@"Quit QEMU"]) {
+            item.title = @"Windows 종료";
+        } else if ([item.title hasPrefix:@"Hide QEMU"]) {
+            item.title = @"Windows 가리기";
+        } else if ([item.title containsString:@"QEMU"]) {
+            item.title = [item.title stringByReplacingOccurrencesOfString:@"QEMU" withString:@"Windows"];
+        }
+        if (item.submenu) {
+            [self rebrandMenu:item.submenu];
+        }
+    }
+}
+
+- (NSImage *)dockIconImage {
+    // Same look as the WinOnMac sidebar tile: Windows-blue gradient with a four-pane glyph
+    return [NSImage imageWithSize:NSMakeSize(512, 512) flipped:NO drawingHandler:^BOOL(NSRect rect) {
+        NSRect tile = NSInsetRect(rect, 50, 50);
+        NSBezierPath *shape = [NSBezierPath bezierPathWithRoundedRect:tile xRadius:92 yRadius:92];
+        NSGradient *gradient = [[NSGradient alloc] initWithColors:@[
+            [NSColor colorWithSRGBRed:0.03 green:0.16 blue:0.42 alpha:1],
+            [NSColor colorWithSRGBRed:0.07 green:0.36 blue:0.82 alpha:1],
+            [NSColor colorWithSRGBRed:0.36 green:0.64 blue:0.98 alpha:1]
+        ]];
+        [gradient drawInBezierPath:shape angle:45];
+
+        [[NSColor whiteColor] setFill];
+        CGFloat glyph = 180, gap = 14, pane = (glyph - gap) / 2;
+        CGFloat x0 = NSMidX(tile) - glyph / 2, y0 = NSMidY(tile) - glyph / 2;
+        for (int r = 0; r < 2; r++) {
+            for (int c = 0; c < 2; c++) {
+                NSRect p = NSMakeRect(x0 + c * (pane + gap), y0 + r * (pane + gap), pane, pane);
+                [[NSBezierPath bezierPathWithRoundedRect:p xRadius:8 yRadius:8] fill];
+            }
+        }
+        return YES;
+    }];
+}
+
+- (void)applyBranding {
+    [NSApp setApplicationIconImage:[self dockIconImage]];
+    [self installWindowTitleOverride];
+    if ([NSApp mainMenu]) {
+        [self rebrandMenu:[NSApp mainMenu]];
+    }
+}
+
 - (void)setup {
     [NSApp setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua]];
+    [self applyBranding];
     [self suppressQemuQuitConfirmationDialog];
     
     [[NSDistributedNotificationCenter defaultCenter]
@@ -337,6 +422,7 @@ static BOOL winOnMac_windowShouldClose(id self, SEL _cmd, id sender) {
     }];
     
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [self applyBranding];
         [self suppressQemuQuitConfirmationDialog];
         [self ensureZoomAndInterpolation];
         [self attachTitlebarControlsIfNeeded];
