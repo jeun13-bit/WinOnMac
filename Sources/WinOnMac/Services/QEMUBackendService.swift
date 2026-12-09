@@ -329,11 +329,38 @@ class QEMUBackendService: ObservableObject {
         
         if let firstShare = config.sharedFolders.first {
             try fm.createDirectory(atPath: firstShare.hostPath, withIntermediateDirectories: true)
-            try injectWindows11BypassFiles(into: firstShare.hostPath, arch: config.architecture)
+            try injectWindows11BypassFiles(into: firstShare.hostPath, arch: config.architecture, osInstalled: config.isOSInstalled)
         }
     }
     
-    private func injectWindows11BypassFiles(into folderPath: String, arch: VMArchitecture) throws {
+    /// Folder on the MAC SHARED drive that holds the WinOnMac helper files, so the drive root stays tidy
+    nonisolated static let shareToolsFolderName = "WinOnMac"
+    
+    /// Files earlier versions wrote to the drive root that nothing uses any more, plus old root copies
+    /// of the helper files that now live in the tools folder. Only these exact names are removed.
+    private static let obsoleteShareRootFiles = [
+        "Mac_Screen_Controller_Widget.bat", "Mac_Toggle_Fullscreen.bat", "Mac_Window_Mode_100%.bat",
+        "BypassWin11Check.reg", "_win_cmd.txt", ".DS_Store",
+        "1_Click_Install_Network_And_Display.bat", "2_Click_Windows_Diet_Turbo_Optimizer.bat",
+        "WinOnMac_Turbo_Optimizer.ps1", "_guest_cmd_watcher.ps1",
+    ]
+    
+    private func tidyShareRoot(_ folderPath: String) {
+        let fm = FileManager.default
+        for name in Self.obsoleteShareRootFiles {
+            try? fm.removeItem(atPath: (folderPath as NSString).appendingPathComponent(name))
+        }
+        // Empty "MSI*.tmp" folders that Windows installers leave behind on the drive
+        for name in (try? fm.contentsOfDirectory(atPath: folderPath)) ?? [] where name.hasPrefix("MSI") && name.hasSuffix(".tmp") {
+            let path = (folderPath as NSString).appendingPathComponent(name)
+            if ((try? fm.contentsOfDirectory(atPath: path)) ?? ["x"]).isEmpty { try? fm.removeItem(atPath: path) }
+        }
+    }
+    
+    private func injectWindows11BypassFiles(into folderPath: String, arch: VMArchitecture, osInstalled: Bool) throws {
+        tidyShareRoot(folderPath)
+        let toolsPath = (folderPath as NSString).appendingPathComponent(Self.shareToolsFolderName)
+        try FileManager.default.createDirectory(atPath: toolsPath, withIntermediateDirectories: true)
         let efiBootRel = (arch == .arm64) ? "bootaa64.efi" : "bootx64.efi"
         let winArchStr = (arch == .arm64) ? "arm64" : "amd64"
         let drvArchFolder = (arch == .arm64) ? "ARM64" : "amd64"
@@ -396,8 +423,13 @@ class QEMUBackendService: ObservableObject {
             </settings>
         </unattend>
         """
+        // Windows Setup only reads this from a drive root, and only while installing
         let xmlPath = (folderPath as NSString).appendingPathComponent("autounattend.xml")
-        try autounattendXML.write(toFile: xmlPath, atomically: true, encoding: .utf8)
+        if osInstalled {
+            try? FileManager.default.removeItem(atPath: xmlPath)
+        } else {
+            try autounattendXML.write(toFile: xmlPath, atomically: true, encoding: .utf8)
+        }
         
         let setupBat = """
         @echo off
@@ -426,16 +458,23 @@ class QEMUBackendService: ObservableObject {
             powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0WinOnMac_Turbo_Optimizer.ps1"
         )
         """
-        let batPath = (folderPath as NSString).appendingPathComponent("1_Click_Install_Network_And_Display.bat")
+        let batPath = (toolsPath as NSString).appendingPathComponent("1_Click_Install_Network_And_Display.bat")
         try setupBat.replacingOccurrences(of: "\n", with: "\r\n").write(toFile: batPath, atomically: true, encoding: .utf8)
         
         // BOM: PowerShell 5 reads BOM-less scripts as ANSI and would garble the Korean text
         let turboPs1 = "\u{FEFF}" + GuestBridgeServer.turboOptimizerGUIScript
-        let ps1Path = (folderPath as NSString).appendingPathComponent("WinOnMac_Turbo_Optimizer.ps1")
+        let ps1Path = (toolsPath as NSString).appendingPathComponent("WinOnMac_Turbo_Optimizer.ps1")
         try turboPs1.replacingOccurrences(of: "\n", with: "\r\n").write(toFile: ps1Path, atomically: true, encoding: .utf8)
         
+        let dietBat = """
+        @echo off
+        powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0WinOnMac_Turbo_Optimizer.ps1"
+        """
+        let dietPath = (toolsPath as NSString).appendingPathComponent("2_Click_Windows_Diet_Turbo_Optimizer.bat")
+        try dietBat.replacingOccurrences(of: "\n", with: "\r\n").write(toFile: dietPath, atomically: true, encoding: .utf8)
+        
         let guestWatcherPs1 = GuestBridgeServer.persistentGuestAgentScript
-        let watcherPath = (folderPath as NSString).appendingPathComponent("_guest_cmd_watcher.ps1")
+        let watcherPath = (toolsPath as NSString).appendingPathComponent("_guest_cmd_watcher.ps1")
         try guestWatcherPs1.replacingOccurrences(of: "\n", with: "\r\n").write(toFile: watcherPath, atomically: true, encoding: .utf8)
     }
     

@@ -565,32 +565,32 @@
         }
       }
     },
-    "Windows 도우미가 연결되지 않았습니다. Windows가 다 켜지면 자동으로 전송됩니다. 계속 이 상태라면 MAC SHARED 드라이브의 1_Click_Install_Network_And_Display.bat을 실행해 주세요.": {
+    "Windows 도우미가 연결되지 않았습니다. Windows가 다 켜지면 자동으로 전송됩니다. 계속 이 상태라면 MAC SHARED 드라이브 WinOnMac 폴더의 1_Click_Install_Network_And_Display.bat을 실행해 주세요.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The Windows helper isn't connected. Transfers start automatically once Windows finishes starting. If this doesn't change, run 1_Click_Install_Network_And_Display.bat from the MAC SHARED drive."
+            "value": "The Windows helper isn't connected. Transfers start automatically once Windows finishes starting. If this doesn't change, run WinOnMac\\1_Click_Install_Network_And_Display.bat from the MAC SHARED drive."
           }
         }
       }
     },
-    "Windows 도우미가 연결되지 않았습니다. Windows의 MAC SHARED 드라이브에서 1_Click_Install_Network_And_Display.bat을 한 번 실행해 주세요. 연결되면 2분 안에 자동으로 실행됩니다.": {
+    "Windows 도우미가 연결되지 않았습니다. Windows의 MAC SHARED 드라이브의 WinOnMac 폴더에서 1_Click_Install_Network_And_Display.bat을 한 번 실행해 주세요. 연결되면 2분 안에 자동으로 실행됩니다.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The Windows helper isn't connected. In Windows, run 1_Click_Install_Network_And_Display.bat once from the MAC SHARED drive. Once it connects, the command runs automatically within 2 minutes."
+            "value": "The Windows helper isn't connected. In Windows, run WinOnMac\\1_Click_Install_Network_And_Display.bat once from the MAC SHARED drive. Once it connects, the command runs automatically within 2 minutes."
           }
         }
       }
     },
-    "Windows 도우미가 예전 버전이라 파일을 받지 못합니다. Windows의 MAC SHARED 드라이브에서 1_Click_Install_Network_And_Display.bat을 한 번 실행해 주세요. 업데이트되면 바로 전송이 시작됩니다.": {
+    "Windows 도우미가 예전 버전이라 파일을 받지 못합니다. Windows의 MAC SHARED 드라이브의 WinOnMac 폴더에서 1_Click_Install_Network_And_Display.bat을 한 번 실행해 주세요. 업데이트되면 바로 전송이 시작됩니다.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The Windows helper is out of date and can't receive files. Run 1_Click_Install_Network_And_Display.bat once from the MAC SHARED drive in Windows. Transfers start automatically after the update."
+            "value": "The Windows helper is out of date and can't receive files. Run WinOnMac\\1_Click_Install_Network_And_Display.bat once from the MAC SHARED drive in Windows. Transfers start automatically after the update."
           }
         }
       }
@@ -2053,6 +2053,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Two-way clipboard sharing is on."
+          }
+        }
+      }
+    },
+    "언어 · Language": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "언어 · Language"
           }
         }
       }

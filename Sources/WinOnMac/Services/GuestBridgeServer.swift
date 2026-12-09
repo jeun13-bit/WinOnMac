@@ -37,7 +37,7 @@ final class GuestBridgeServer: ObservableObject {
     
     /// Bumped whenever the agent script gains a command. Older agents ask for an update on their next poll;
     /// agents from before versioning (no `v=`) never receive files, because they would drop the command.
-    nonisolated static let agentVersion = 3
+    nonisolated static let agentVersion = 4
     /// Handed to our QEMU process at launch; file drops from its window carry it back. Any other
     /// process on this Mac could post the same notification, so drops without it are ignored.
     nonisolated static let dropToken = UUID().uuidString
@@ -163,7 +163,7 @@ final class GuestBridgeServer: ObservableObject {
             lastGuestStatusMessage = String(localized: "Windows에 명령을 보냈습니다.")
         } else {
             isAgentConnected = false
-            lastGuestStatusMessage = String(localized: "Windows 도우미가 연결되지 않았습니다. Windows의 MAC SHARED 드라이브에서 1_Click_Install_Network_And_Display.bat을 한 번 실행해 주세요. 연결되면 2분 안에 자동으로 실행됩니다.")
+            lastGuestStatusMessage = String(localized: "Windows 도우미가 연결되지 않았습니다. Windows의 MAC SHARED 드라이브의 WinOnMac 폴더에서 1_Click_Install_Network_And_Display.bat을 한 번 실행해 주세요. 연결되면 2분 안에 자동으로 실행됩니다.")
         }
     }
     
@@ -381,7 +381,7 @@ final class GuestBridgeServer: ObservableObject {
         if agentFresh && connectedAgentVersion >= Self.agentVersion {
             lastGuestStatusMessage = "Windows 바탕화면으로 보내는 중..."
         } else if agentFresh {
-            lastGuestStatusMessage = "Windows 도우미가 예전 버전이라 파일을 받을 수 없습니다. Windows의 MAC SHARED 드라이브에서 1_Click_Install_Network_And_Display.bat을 한 번 다시 실행해 주세요. 업데이트되면 자동으로 보내집니다."
+            lastGuestStatusMessage = "Windows 도우미가 예전 버전이라 파일을 받을 수 없습니다. Windows의 MAC SHARED 드라이브의 WinOnMac 폴더에서 1_Click_Install_Network_And_Display.bat을 한 번 다시 실행해 주세요. 업데이트되면 자동으로 보내집니다."
         } else {
             lastGuestStatusMessage = "Windows 도우미가 연결되지 않았습니다. Windows가 켜지고 도우미가 연결되면 자동으로 보내집니다."
         }
@@ -504,7 +504,7 @@ final class GuestBridgeServer: ObservableObject {
             Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$turboPath`""
         } elseif ($cmd -eq "OPEN_EXPLORER") {
             foreach ($d in 'E','D','F','G') {
-                if (Test-Path "${d}:\\1_Click_Install_Network_And_Display.bat") {
+                if ((Test-Path "${d}:\\WinOnMac\\1_Click_Install_Network_And_Display.bat") -or (Test-Path "${d}:\\1_Click_Install_Network_And_Display.bat")) {
                     Start-Process "explorer.exe" "${d}:\\"
                     break
                 }
@@ -591,7 +591,7 @@ final class GuestBridgeServer: ObservableObject {
                 Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$turboPath`""
             } elseif ($cmd -eq "OPEN_EXPLORER") {
                 foreach ($d in 'E','D','F','G') {
-                    if (Test-Path "${d}:\\1_Click_Install_Network_And_Display.bat") {
+                    if ((Test-Path "${d}:\\WinOnMac\\1_Click_Install_Network_And_Display.bat") -or (Test-Path "${d}:\\1_Click_Install_Network_And_Display.bat")) {
                         Start-Process "explorer.exe" "${d}:\\"
                         break
                     }

@@ -466,7 +466,8 @@ struct VMDetailView: View {
                     } else if let share = vm.sharedFolders.first {
                         localStatusMessage = String(localized: "Windows 실행 중에 누르시면 화면에서 바로 실행됩니다.")
                         NSWorkspace.shared.selectFile(
-                            (share.hostPath as NSString).appendingPathComponent("2_Click_Windows_Diet_Turbo_Optimizer.bat"),
+                            ((share.hostPath as NSString).appendingPathComponent(QEMUBackendService.shareToolsFolderName) as NSString)
+                                .appendingPathComponent("2_Click_Windows_Diet_Turbo_Optimizer.bat"),
                             inFileViewerRootedAtPath: share.hostPath
                         )
                     }
@@ -598,6 +599,19 @@ struct VMDetailView: View {
                     Label("ISO 마운트 & 재설치", systemImage: "opticaldisc")
                 }
             }
+            Section("언어 · Language") {
+                ForEach([("ko", "한국어"), ("en", "English")], id: \.0) { code, name in
+                    Button {
+                        switchAppLanguage(to: code)
+                    } label: {
+                        if currentAppLanguage == code {
+                            Label(name, systemImage: "checkmark")
+                        } else {
+                            Text(name)
+                        }
+                    }
+                }
+            }
             Section("진단") {
                 Button {
                     activeSheet = .monitoring
@@ -614,6 +628,30 @@ struct VMDetailView: View {
             Label("설정", systemImage: "slider.horizontal.3")
         }
         .help("가상머신 설정 및 진단 도구")
+    }
+    
+    private var currentAppLanguage: String {
+        (Bundle.main.preferredLocalizations.first ?? "ko").hasPrefix("en") ? "en" : "ko"
+    }
+    
+    /// Stores the choice for this app only. The text is loaded at launch, so the app reopens itself,
+    /// but only while every Windows is off: quitting the manager stops a running Windows.
+    private func switchAppLanguage(to code: String) {
+        guard code != currentAppLanguage else { return }
+        UserDefaults.standard.set([code, code == "ko" ? "en" : "ko"], forKey: "AppleLanguages")
+        let anyRunning = backend.vmStatuses.values.contains { $0 != .stopped && $0 != .error }
+        if anyRunning {
+            localStatusMessage = code == "en"
+                ? "Language set to English. It applies the next time WinOnMac opens (after Windows is shut down)."
+                : "한국어로 설정했습니다. Windows를 끈 뒤 WinOnMac을 다시 열면 적용됩니다."
+            return
+        }
+        let appURL = Bundle.main.bundleURL
+        let config = NSWorkspace.OpenConfiguration()
+        config.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: appURL, configuration: config) { _, _ in
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+        }
     }
     
     // MARK: - Pre-Install Onboarding Wizard
@@ -923,9 +961,9 @@ struct FileTransferList: View {
         switch bridge.helperState {
         case .ready: return nil
         case .needsUpdate:
-            return String(localized: "Windows 도우미가 예전 버전이라 파일을 받지 못합니다. Windows의 MAC SHARED 드라이브에서 1_Click_Install_Network_And_Display.bat을 한 번 실행해 주세요. 업데이트되면 바로 전송이 시작됩니다.")
+            return String(localized: "Windows 도우미가 예전 버전이라 파일을 받지 못합니다. Windows의 MAC SHARED 드라이브의 WinOnMac 폴더에서 1_Click_Install_Network_And_Display.bat을 한 번 실행해 주세요. 업데이트되면 바로 전송이 시작됩니다.")
         case .notConnected:
-            return String(localized: "Windows 도우미가 연결되지 않았습니다. Windows가 다 켜지면 자동으로 전송됩니다. 계속 이 상태라면 MAC SHARED 드라이브의 1_Click_Install_Network_And_Display.bat을 실행해 주세요.")
+            return String(localized: "Windows 도우미가 연결되지 않았습니다. Windows가 다 켜지면 자동으로 전송됩니다. 계속 이 상태라면 MAC SHARED 드라이브 WinOnMac 폴더의 1_Click_Install_Network_And_Display.bat을 실행해 주세요.")
         }
     }
     

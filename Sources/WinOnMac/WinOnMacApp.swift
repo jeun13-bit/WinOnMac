@@ -200,9 +200,14 @@ struct WinOnMacApp: App {
                 QEMUBackendService.shared.guestBridge.dispatchCommand("RUN_OPTIMIZER", qmpSocketPath: GuestBridgeServer.findAnyLiveQMPSocket())
             }
             Button("Mac ↔ Windows 공유 폴더 열기", systemImage: "folder") {
-                let sharedURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("WinOnMac Shared")
-                try? FileManager.default.createDirectory(at: sharedURL, withIntermediateDirectories: true)
-                NSWorkspace.shared.open(sharedURL)
+                // The folder Windows actually sees as MAC SHARED (the first VM's share), not a separate folder
+                let backend = QEMUBackendService.shared
+                let shareDirs = ((try? FileManager.default.contentsOfDirectory(at: backend.baseStorageDir, includingPropertiesForKeys: nil)) ?? [])
+                    .map { $0.appendingPathComponent("SharedWithWindows") }
+                    .filter { FileManager.default.fileExists(atPath: $0.path) }
+                if let shareDir = shareDirs.first {
+                    NSWorkspace.shared.open(shareDir)
+                }
             }
             Divider()
             Button("WinOnMac 제어판 열기") {
