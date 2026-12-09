@@ -32,6 +32,7 @@ struct ContentView: View {
                                     Button("가상머신 삭제...", role: .destructive) {
                                         pendingDeleteID = vm.id
                                     }
+                                    .disabled(!backend.isVMOff(vm))
                                 }
                         }
                     }
@@ -51,7 +52,8 @@ struct ContentView: View {
                     
                     Spacer()
                     
-                    if let selectedID = store.selectedVMID, store.vms.count > 1 {
+                    if let selectedID = store.selectedVMID, store.vms.count > 1,
+                       let selected = store.vms.first(where: { $0.id == selectedID }), backend.isVMOff(selected) {
                         Button(role: .destructive) {
                             pendingDeleteID = selectedID
                         } label: {
@@ -233,6 +235,31 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
     
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        return true
+        // Keep the manager (menu bar item, file transfer, clipboard) alive while Windows runs
+        !QEMUBackendService.shared.hasActiveVM
+    }
+    
+    @MainActor
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let backend = QEMUBackendService.shared
+        guard backend.hasActiveVM else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Windows가 아직 실행 중입니다")
+        alert.informativeText = String(localized: "Windows를 안전하게 종료한 뒤 WinOnMac을 닫을까요? 저장하지 않은 Windows 작업은 먼저 저장해 주세요.")
+        alert.addButton(withTitle: String(localized: "Windows 종료 후 닫기"))
+        alert.addButton(withTitle: String(localized: "취소"))
+        guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
+        backend.shutDownAllForQuit()
+        // Quit once every Windows has powered off (or after 2 minutes, leaving any holdout running)
+        let deadline = Date().addingTimeInterval(120)
+        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { timer in
+            MainActor.assumeIsolated {
+                if !backend.hasActiveVM || Date() > deadline {
+                    timer.invalidate()
+                    NSApp.reply(toApplicationShouldTerminate: true)
+                }
+            }
+        }
+        return .terminateLater
     }
 }

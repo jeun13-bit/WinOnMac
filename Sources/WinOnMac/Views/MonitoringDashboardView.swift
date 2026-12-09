@@ -204,7 +204,7 @@ struct MonitoringDashboardView: View {
                     .buttonStyle(.borderless)
                 }
                 
-                Text("영구 로그 파일 위치: \(diagnostics.logDirURL.path)/latest_report.md (에러 발생 시 저에게 '에러 났어'라고만 말씀하셔도 제가 이 파일을 직접 읽어서 즉시 고쳐드립니다!)")
+                Text("영구 로그 파일 위치: \(diagnostics.logDirURL.path)/latest_report.md")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 

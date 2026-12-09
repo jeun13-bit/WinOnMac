@@ -149,18 +149,6 @@ struct CreateVMWizardView: View {
         let safeShareDir = (vmDir as NSString).appendingPathComponent("SharedWithWindows")
         try? FileManager.default.createDirectory(atPath: safeShareDir, withIntermediateDirectories: true)
         
-        if !existingDiskPath.isEmpty && FileManager.default.fileExists(atPath: existingDiskPath) {
-            let dstDisk = (vmDir as NSString).appendingPathComponent("disk.qcow2")
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/bin/cp")
-            p.arguments = ["-c", existingDiskPath, dstDisk]
-            try? p.run()
-            p.waitUntilExit()
-            if p.terminationStatus != 0 {
-                try? FileManager.default.copyItem(atPath: existingDiskPath, toPath: dstDisk)
-            }
-        }
-        
         let newVM = VMConfig(
             id: vmID,
             name: name,
@@ -175,6 +163,26 @@ struct CreateVMWizardView: View {
             enableTPM: enableTPM,
             sharedFolders: [SharedFolder(name: "WinOnMac 공유폴더", hostPath: safeShareDir, readOnly: false)]
         )
-        store.addVM(newVM)
+        
+        guard !existingDiskPath.isEmpty && FileManager.default.fileExists(atPath: existingDiskPath) else {
+            store.addVM(newVM)
+            return
+        }
+        // Importing a disk can take minutes when it can't be cloned (another volume): copy off the
+        // main thread and only list the VM once its disk is in place, so it can't boot a blank disk
+        let source = existingDiskPath
+        let dstDisk = (vmDir as NSString).appendingPathComponent("disk.qcow2")
+        let store = self.store
+        Task.detached {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/cp")
+            p.arguments = ["-c", source, dstDisk]
+            try? p.run()
+            p.waitUntilExit()
+            if p.terminationStatus != 0 {
+                try? FileManager.default.copyItem(atPath: source, toPath: dstDisk)
+            }
+            await MainActor.run { store.addVM(newVM) }
+        }
     }
 }

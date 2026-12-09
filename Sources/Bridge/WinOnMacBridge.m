@@ -608,7 +608,8 @@ static void winOnMac_setTitle(id self, SEL _cmd, NSString *title) {
 - (void)checkFullscreenTopEdge {
     BOOL fullscreen = [self isCurrentlyFullscreen];
     NSPanel *panel = self.fullscreenExitPanel;
-    if (!fullscreen) {
+    // Only while the Windows window is the active, visible app (not from another app or Space, not when paused/hidden)
+    if (!fullscreen || !NSApp.isActive || NSApp.isHidden) {
         if (panel.isVisible) [panel orderOut:nil];
         return;
     }

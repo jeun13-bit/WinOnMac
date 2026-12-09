@@ -222,6 +222,7 @@ struct ActionTile<Accessory: View>: View {
         }
         .buttonStyle(.plain)
         .opacity(isEnabled ? 1 : 0.5)
+        .disabled(!isEnabled)
         .onHover { isHovered = $0 }
         .animation(.easeOut(duration: 0.12), value: isHovered)
     }

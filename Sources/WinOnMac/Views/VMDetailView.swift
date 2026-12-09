@@ -12,6 +12,7 @@ struct VMDetailView: View {
     @State private var alertMessage: String?
     @State private var showAlert: Bool = false
     @State private var confirmRestore: Bool = false
+    @State private var confirmOverwriteSnapshot: Bool = false
     @State private var confirmForceStop: Bool = false
     
     enum InspectorSheet: String, Identifiable {
@@ -168,6 +169,16 @@ struct VMDetailView: View {
             Button("취소", role: .cancel) {}
         } message: {
             Text("전원 코드를 뽑는 것과 같습니다. 저장하지 않은 작업이 사라지고 Windows 파일이 손상될 수 있습니다.")
+        }
+        .confirmationDialog("저장된 스냅샷을 덮어쓸까요?", isPresented: $confirmOverwriteSnapshot, titleVisibility: .visible) {
+            Button("덮어쓰기", role: .destructive) { saveSnapshot() }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("스냅샷 저장 칸은 1개입니다. 지금 상태로 저장하면 이전 스냅샷은 사라집니다.")
+        }
+        .onAppear { backend.guestBridge.clipboardSharingEnabled = vm.enableClipboardSharing }
+        .onChange(of: vm.enableClipboardSharing) { _, enabled in
+            backend.guestBridge.clipboardSharingEnabled = enabled
         }
         .confirmationDialog("스냅샷 시점으로 복원할까요?", isPresented: $confirmRestore, titleVisibility: .visible) {
             Button("복원", role: .destructive) {
@@ -347,9 +358,11 @@ struct VMDetailView: View {
                     localStatusMessage = String(localized: "Windows 전체화면 모드를 전환했습니다.")
                     backend.toggleQemuFullscreen()
                 }
-                HeroControlButton(title: String(localized: "일시정지"), systemImage: "pause.fill") {
-                    backend.pauseVM(vm)
-                    localStatusMessage = String(localized: "Windows 창을 숨기고 일시정지했습니다. CPU 사용이 0%가 됩니다.")
+                if status == .running {
+                    HeroControlButton(title: String(localized: "일시정지"), systemImage: "pause.fill") {
+                        backend.pauseVM(vm)
+                        localStatusMessage = String(localized: "Windows 창을 숨기고 일시정지했습니다. CPU 사용이 0%가 됩니다.")
+                    }
                 }
             }
             Spacer()
@@ -534,16 +547,18 @@ struct VMDetailView: View {
                         confirmRestore = true
                     }
                     .controlSize(.regular)
-                    .disabled(!backend.isVMOff(vm))
+                    .disabled(!backend.isVMOff(vm) || backend.busyDisks.contains(vm.id))
                 }
                 Button("지금 저장") {
-                    backend.createAPFSSnapshot(for: vm) { msg in
-                        localStatusMessage = msg
+                    if backend.hasSnapshot(for: vm) {
+                        confirmOverwriteSnapshot = true
+                    } else {
+                        saveSnapshot()
                     }
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.regular)
-                .disabled(!backend.isVMOff(vm))
+                .disabled(!backend.isVMOff(vm) || backend.busyDisks.contains(vm.id))
             }
             .padding(14)
             .background(ObsidianTheme.cardSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -630,6 +645,12 @@ struct VMDetailView: View {
         .help("가상머신 설정 및 진단 도구")
     }
     
+    private func saveSnapshot() {
+        backend.createAPFSSnapshot(for: vm) { msg in
+            localStatusMessage = msg
+        }
+    }
+    
     private var currentAppLanguage: String {
         (Bundle.main.preferredLocalizations.first ?? "ko").hasPrefix("en") ? "en" : "ko"
     }
@@ -640,7 +661,7 @@ struct VMDetailView: View {
         guard code != currentAppLanguage else { return }
         UserDefaults.standard.set([code, code == "ko" ? "en" : "ko"], forKey: "AppleLanguages")
         let anyRunning = backend.vmStatuses.values.contains { $0 != .stopped && $0 != .error }
-        if anyRunning {
+        if anyRunning || !backend.busyDisks.isEmpty {
             localStatusMessage = code == "en"
                 ? "Language set to English. It applies the next time WinOnMac opens (after Windows is shut down)."
                 : "한국어로 설정했습니다. Windows를 끈 뒤 WinOnMac을 다시 열면 적용됩니다."
@@ -649,7 +670,9 @@ struct VMDetailView: View {
         let appURL = Bundle.main.bundleURL
         let config = NSWorkspace.OpenConfiguration()
         config.createsNewApplicationInstance = true
-        NSWorkspace.shared.openApplication(at: appURL, configuration: config) { _, _ in
+        NSWorkspace.shared.openApplication(at: appURL, configuration: config) { _, error in
+            // Only quit once the new copy is up; otherwise stay open (the language applies next launch)
+            guard error == nil else { return }
             DispatchQueue.main.async { NSApp.terminate(nil) }
         }
     }
@@ -818,7 +841,7 @@ struct VMDetailView: View {
             .background(Color(nsColor: .controlBackgroundColor))
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 1))
-            .disabled(isRunning)
+            .disabled(!backend.isVMOff(vm))
         }
     }
     

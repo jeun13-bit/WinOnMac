@@ -695,6 +695,16 @@
         }
       }
     },
+    "Windows 종료 후 닫기": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shut Down Windows and Quit"
+          }
+        }
+      }
+    },
     "Windows 즉시 재개 (창 복원)": {
       "localizations": {
         "en": {
@@ -745,6 +755,16 @@
         }
       }
     },
+    "Windows 창이 다시 열리며 일시정지 상태에서 즉시 복귀했습니다!": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows resumed and its window is open again."
+          }
+        }
+      }
+    },
     "Windows 화면 중앙에 초경량 다이어트 도구를 실행합니다...": {
       "localizations": {
         "en": {
@@ -761,6 +781,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Windows is running in a separate window"
+          }
+        }
+      }
+    },
+    "Windows가 아직 실행 중입니다": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows is still running"
           }
         }
       }
@@ -851,6 +881,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Save while Windows is off so you can return to this point if something goes wrong"
+          }
+        }
+      }
+    },
+    "Windows를 안전하게 종료한 뒤 WinOnMac을 닫을까요? 저장하지 않은 Windows 작업은 먼저 저장해 주세요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shut down Windows safely and then close WinOnMac? Save any unsaved work in Windows first."
           }
         }
       }
@@ -981,26 +1021,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "x86_64 (Intel compatible / multi-core emulation)"
-          }
-        }
-      }
-    },
-    "▶ Windows 창이 다시 열리며 일시정지 상태에서 즉시 복귀했습니다!": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "▶ Windows resumed and its window is open again."
-          }
-        }
-      }
-    },
-    "⚠️ 설치 중 오류 발생 (종료 코드: %d)": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "⚠️ Installation failed (exit code: %d)"
           }
         }
       }
@@ -1401,6 +1421,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Switch to Free Ports"
+          }
+        }
+      }
+    },
+    "덮어쓰기": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace"
           }
         }
       }
@@ -1831,6 +1861,16 @@
         }
       }
     },
+    "설치 중 오류 발생 (종료 코드: %d)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installation failed (exit code: %d)"
+          }
+        }
+      }
+    },
     "설치 중...": {
       "localizations": {
         "en": {
@@ -1887,6 +1927,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Couldn't save the snapshot: %@"
+          }
+        }
+      }
+    },
+    "스냅샷 저장 칸은 1개입니다. 지금 상태로 저장하면 이전 스냅샷은 사라집니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There is one snapshot slot. Saving now replaces the previous snapshot."
           }
         }
       }
@@ -2107,6 +2157,16 @@
         }
       }
     },
+    "영구 로그 파일 위치: %@/latest_report.md": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Log file: %@/latest_report.md"
+          }
+        }
+      }
+    },
     "영구 로그 파일 위치: %@/latest_report.md (에러 발생 시 저에게 '에러 났어'라고만 말씀하셔도 제가 이 파일을 직접 읽어서 즉시 고쳐드립니다!)": {
       "localizations": {
         "en": {
@@ -2217,6 +2277,16 @@
         }
       }
     },
+    "자동 복구는 Windows를 종료한 뒤에 실행할 수 있습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto-fix can run only after Windows is shut down."
+          }
+        }
+      }
+    },
     "자동 원인 분석: %@": {
       "localizations": {
         "en": {
@@ -2243,6 +2313,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Saving..."
+          }
+        }
+      }
+    },
+    "저장된 스냅샷을 덮어쓸까요?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace the saved snapshot?"
           }
         }
       }

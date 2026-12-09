@@ -40,7 +40,16 @@ final class GuestBridgeServer: ObservableObject {
     nonisolated static let agentVersion = 4
     /// Handed to our QEMU process at launch; file drops from its window carry it back. Any other
     /// process on this Mac could post the same notification, so drops without it are ignored.
-    nonisolated static let dropToken = UUID().uuidString
+    nonisolated static let dropToken: String = {
+        // Kept across launches: a Windows window started by an earlier run of the manager still
+        // carries the old token, and its file drops must keep working after the manager restarts
+        if let saved = UserDefaults.standard.string(forKey: "GuestDropToken") { return saved }
+        let token = UUID().uuidString
+        UserDefaults.standard.set(token, forKey: "GuestDropToken")
+        return token
+    }()
+    /// Mirrors the per-VM "clipboard sharing" switch; when off nothing is read from or written to the Mac clipboard
+    var clipboardSharingEnabled = true
     private var connectedAgentVersion = 0
     private var fileQueue: [String] = []
     
@@ -77,7 +86,7 @@ final class GuestBridgeServer: ObservableObject {
     
     private func checkMacPasteboardChanges() {
         // Skip pasteboard polling completely when no VM is actively running
-        guard backend?.vmStatuses.values.contains(.running) == true else { return }
+        guard clipboardSharingEnabled, backend?.vmStatuses.values.contains(.running) == true else { return }
         let pb = NSPasteboard.general
         guard pb.changeCount != lastPasteboardChangeCount else { return }
         lastPasteboardChangeCount = pb.changeCount
@@ -175,7 +184,7 @@ final class GuestBridgeServer: ObservableObject {
         
         var reuse: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout<Int32>.size))
-        setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, &reuse, socklen_t(MemoryLayout<Int32>.size))
+        // No SO_REUSEPORT: a second copy of the app must not share the guest's port with the live one
         
         var addr = sockaddr_in()
         addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
@@ -309,8 +318,8 @@ final class GuestBridgeServer: ObservableObject {
                 : "'\(transfer.name)'을(를) Windows에 저장하지 못했습니다. Windows 바탕화면의 여유 공간을 확인해 주세요."
             return "OK"
         } else if path.hasPrefix("/clip-mac") {
-            return latestMacClipboard
-        } else if path.hasPrefix("/clip-win?b64=") {
+            return clipboardSharingEnabled ? latestMacClipboard : ""
+        } else if path.hasPrefix("/clip-win?b64="), clipboardSharingEnabled {
             let b64Part = String(path.dropFirst("/clip-win?b64=".count))
                 .removingPercentEncoding ?? ""
             if let data = Data(base64Encoded: b64Part),
@@ -420,6 +429,8 @@ final class GuestBridgeServer: ObservableObject {
     }
     
     private func requeueStalledTransfers() {
+        // A paused Windows can't fetch anything; don't treat that as a lost hand-off
+        guard backend?.vmStatuses.values.contains(.paused) != true else { return }
         for t in transfers where t.state == .sending && t.sent == 0 {
             guard let handed = t.handedOutAt, Date().timeIntervalSince(handed) > 30 else { continue }
             updateTransfer(t.id) { $0.state = .waiting; $0.handedOutAt = nil }

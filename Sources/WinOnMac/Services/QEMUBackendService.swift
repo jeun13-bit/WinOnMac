@@ -908,6 +908,8 @@ class QEMUBackendService: ObservableObject {
             errPipe.fileHandleForReading.readabilityHandler = nil
             let exitCode = proc.terminationStatus
             Task { @MainActor in
+                // A newer QEMU for this VM may already be running; leave its state alone
+                if let current = service.runningProcesses[vmID], current !== proc { return }
                 service.runningProcesses.removeValue(forKey: vmID)
                 service.cachedReattachedPIDs.removeValue(forKey: vmID)
                 service.shuttingDownVMs.remove(vmID)
@@ -959,7 +961,12 @@ class QEMUBackendService: ObservableObject {
         if force {
             appendLog(for: config.id, "강제 종료 요청...")
             if let proc = runningProcesses[config.id] {
+                // Status flips to .stopped in the termination handler, once the disk is really closed,
+                // so snapshot/restore/start stay locked until then
+                shuttingDownVMs.insert(config.id)
+                if let tpm = tpmProcesses[config.id] { tpm.terminate() }
                 proc.terminate()
+                return
             } else {
                 let diskPath = config.diskImagePath
                 DispatchQueue.global().asyncAfter(deadline: .now() + 0.05) {
@@ -1003,6 +1010,7 @@ class QEMUBackendService: ObservableObject {
     nonisolated static let balloonSupported = !HostHardwareProfile.isAppleSilicon
     
     func pauseVM(_ config: VMConfig) {
+        guard vmStatuses[config.id] == .running else { return }
         configuredMemoryByVM[config.id] = config.memoryMB
         vmStatuses[config.id] = .paused
         appendLog(for: config.id, "가상머신 일시정지: CPU 동결(0%) 및 창 숨김")
@@ -1133,6 +1141,26 @@ class QEMUBackendService: ObservableObject {
         }
         cachedReattachedPIDs.removeValue(forKey: vmID)
         return nil
+    }
+    
+    var hasActiveVM: Bool {
+        vmStatuses.values.contains { $0 == .running || $0 == .paused || $0 == .starting }
+    }
+    
+    /// Asks every running Windows to shut down (paused ones are resumed first so they can react)
+    func shutDownAllForQuit() {
+        for (vmID, status) in vmStatuses where status == .running || status == .paused || status == .starting {
+            if status == .starting && runningProcesses[vmID] == nil {
+                vmStatuses[vmID] = .stopped
+                continue
+            }
+            let qmp = "/tmp/winonmac-\(vmID.uuidString.prefix(8))-qmp.sock"
+            if status == .paused {
+                QMPClient.executeCommands([#"{"execute":"cont"}"#], socketPath: qmp)
+            }
+            shuttingDownVMs.insert(vmID)
+            sendQMPPowerdown(socketPath: qmp)
+        }
     }
     
     func sendQMPPowerdown(socketPath: String) {
@@ -1452,6 +1480,11 @@ class QEMUBackendService: ObservableObject {
     // MARK: - Auto-Fix Actions
     
     func executeAutoFix(actionID: String, for config: inout VMConfig, store: VMStore) {
+        // Fixes rewrite firmware, TPM and settings files that a running QEMU is using
+        guard isVMOff(config), !busyDisks.contains(config.id) else {
+            guestBridge.lastGuestStatusMessage = String(localized: "자동 복구는 Windows를 종료한 뒤에 실행할 수 있습니다.")
+            return
+        }
         switch actionID {
         case "disable_shared_folders", "shared_folder_vvfat":
             let safeShareDir = (config.vmDirectoryPath as NSString).appendingPathComponent("SharedWithWindows")

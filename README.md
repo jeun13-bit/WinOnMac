@@ -43,7 +43,7 @@
 ### 2. Windows 11 설치 (3-Step Assistant)
 1. 앱 내 **`[MS 공식 ISO 다운로드]`** 링크를 눌러 Windows 11 ARM64 ISO를 받은 뒤 **`[ISO 파일 선택...]`**으로 연결합니다.
 2. 우측 상단 **`[▶ Windows 시작]`** 버튼만 누르면 디스크 생성, 64MB UEFI/NVRAM 프로비저닝, 드라이버 다운로드, TPM 우회 및 부팅이 한 번에 진행됩니다.
-3. 설치 완료 후 Windows 내 공유 드라이브(`QEMU VVFAT`)에 있는 **`1_Click_Install_Network_And_Display.bat`** 또는 **`2_Click_Windows_Diet_Turbo_Optimizer.bat`**을 실행하면 네트워크, 고해상도 화면, 윈도우 초경량 다이어트가 즉시 완료됩니다!
+3. 설치 완료 후 Windows의 공유 드라이브(`MAC SHARED`) 안 **`WinOnMac`** 폴더에 있는 **`1_Click_Install_Network_And_Display.bat`** 또는 **`2_Click_Windows_Diet_Turbo_Optimizer.bat`**을 실행하면 네트워크, 고해상도 화면, 윈도우 초경량 다이어트가 즉시 완료됩니다!
 
 ---
 
