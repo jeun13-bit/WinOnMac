@@ -38,7 +38,7 @@
 
 ### 1. 다운로드 및 실행
 1. [Releases](../../releases) 페이지에서 **`WinOnMac.dmg`**를 다운로드하여 `Applications` 폴더로 드래그합니다.
-2. 앱 실행 후 상단 **하이퍼바이저 엔진 상태**에서 QEMU가 설치되어 있지 않다면 **`[⚡ 엔진 1분 자동 설치]`** 버튼을 누릅니다 (Homebrew 기반 자동 설치).
+2. QEMU 가상화 엔진이 앱 안에 포함되어 있어 Homebrew 설치가 필요 없습니다. (앱이 처음 열리지 않으면 Finder에서 앱을 우클릭 → **열기**를 선택하세요. 아직 Apple 공증을 받지 않은 앱입니다.)
 
 ### 2. Windows 11 설치 (3-Step Assistant)
 1. 앱 내 **`[MS 공식 ISO 다운로드]`** 링크를 눌러 Windows 11 ARM64 ISO를 받은 뒤 **`[ISO 파일 선택...]`**으로 연결합니다.
@@ -52,9 +52,12 @@
 ```bash
 git clone https://github.com/jeun013/WinOnMac.git
 cd WinOnMac
-./build_app.sh
+brew install qemu   # 빌드하는 Mac에만 필요: 엔진을 앱 번들 안으로 복사합니다
+./build_app.sh      # SKIP_INSTALL=1: /Applications 덮어쓰지 않음, BUNDLE_QEMU=0: 엔진 미포함 빌드
 open WinOnMac.app
 ```
+
+`scripts/bundle_qemu.sh`가 `qemu-system-aarch64`, `qemu-img`, UEFI 펌웨어와 필요한 dylib을 `Contents/Resources/{bin,qemu}`·`Contents/Frameworks`로 복사하고 `@rpath`로 고친 뒤 ad-hoc 서명합니다. 번들 엔진만으로 테스트하려면 `WINONMAC_BUNDLED_ENGINE_ONLY=1 WinOnMac.app/Contents/MacOS/WinOnMac`처럼 실행하면 Homebrew 경로를 무시합니다.
 
 ---
 

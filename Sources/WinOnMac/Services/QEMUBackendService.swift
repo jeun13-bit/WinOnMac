@@ -40,18 +40,24 @@ class QEMUBackendService: ObservableObject {
         startHostCommandBridge()
     }
     
+    /// Debug switch: `WINONMAC_BUNDLED_ENGINE_ONLY=1` ignores Homebrew/MacPorts/Nix installs so the
+    /// engine bundled in Contents/Resources can be tested on a Mac that also has `brew install qemu`.
+    nonisolated static var bundledEngineOnly: Bool {
+        ProcessInfo.processInfo.environment["WINONMAC_BUNDLED_ENGINE_ONLY"] == "1"
+    }
+
     func findExecutable(_ name: String) -> String? {
         var searchPaths: [String] = []
         if let bundleBin = Bundle.main.resourceURL?.appendingPathComponent("bin/\(name)").path {
             searchPaths.append(bundleBin)
         }
-        searchPaths += [
+        if !Self.bundledEngineOnly { searchPaths += [
             "/opt/homebrew/bin/\(name)",
             "/usr/local/bin/\(name)",
             "/opt/local/bin/\(name)",
             "/run/current-system/sw/bin/\(name)",
             "/usr/bin/\(name)"
-        ]
+        ] }
         for path in searchPaths where FileManager.default.isExecutableFile(atPath: path) {
             return path
         }
@@ -93,6 +99,17 @@ class QEMUBackendService: ObservableObject {
             try fm.createDirectory(at: stampURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             try fm.copyItem(atPath: sourcePath, toPath: execURL.path)
             try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: execURL.path)
+
+            // The bundled engine (Contents/Resources/bin) loads its dylibs via @rpath, with
+            // @executable_path/../Frameworks as one rpath. Give the copy its own Contents/Frameworks
+            // (an APFS clone, so no extra disk space) so it keeps working outside the app bundle.
+            let sourceFrameworks = URL(fileURLWithPath: sourcePath)
+                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("Frameworks")
+            if URL(fileURLWithPath: sourcePath).deletingLastPathComponent().lastPathComponent == "bin",
+               fm.fileExists(atPath: sourceFrameworks.path) {
+                try fm.copyItem(at: sourceFrameworks, to: bundleURL.appendingPathComponent("Contents/Frameworks"))
+            }
             
             let plist: [String: Any] = [
                 "CFBundleExecutable": "Windows",
@@ -131,11 +148,18 @@ class QEMUBackendService: ObservableObject {
         }
     }
     
-    /// QEMU looks for ROMs/keymaps relative to its own executable, which moves inside the wrapper bundle
+    /// QEMU looks for ROMs/keymaps relative to its own executable (`../share/qemu`), which moves inside
+    /// the wrapper bundle; the bundled engine keeps them in Contents/Resources/qemu instead.
     nonisolated private static func qemuDataDir(for qemuExec: String) -> String? {
-        let resolved = URL(fileURLWithPath: qemuExec).resolvingSymlinksInPath()
-        let dataDir = resolved.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("share/qemu").path
-        return FileManager.default.fileExists(atPath: dataDir) ? dataDir : nil
+        let prefix = URL(fileURLWithPath: qemuExec).resolvingSymlinksInPath()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        for sub in ["share/qemu", "qemu"] {
+            let dataDir = prefix.appendingPathComponent(sub).path
+            if FileManager.default.fileExists(atPath: (dataDir as NSString).appendingPathComponent("keymaps")) {
+                return dataDir
+            }
+        }
+        return nil
     }
     
     private func isDisplayHost(_ app: NSRunningApplication) -> Bool {
@@ -409,11 +433,11 @@ class QEMUBackendService: ObservableObject {
         if let bundleShare = Bundle.main.resourceURL?.appendingPathComponent("qemu").path {
             shareDirs.append(bundleShare)
         }
-        shareDirs += [
+        if !Self.bundledEngineOnly { shareDirs += [
             "/opt/homebrew/share/qemu",
             "/usr/local/share/qemu",
             "/opt/local/share/qemu"
-        ]
+        ] }
         
         guard let shareDir = shareDirs.first(where: { fm.fileExists(atPath: $0) }) else {
             let errStr = "QEMU UEFI 펌웨어 디렉토리를 찾을 수 없습니다."
@@ -719,7 +743,8 @@ class QEMUBackendService: ObservableObject {
             diagnostics.record(vm: config, component: "Engine", severity: .warning, message: "Windows 표시용 앱 번들 생성 실패 · 기본 엔진으로 실행합니다", rawDetail: err)
         }
         let hostExec = host.path
-        if hostExec != qemuExec, let dataDir = Self.qemuDataDir(for: qemuExec) {
+        // Always pass the data dir: the bundled engine's compiled-in fallback is a Homebrew path
+        if let dataDir = Self.qemuDataDir(for: qemuExec) {
             args = ["-L", dataDir] + args
         }
         guard isStillStarting(config) else { return }

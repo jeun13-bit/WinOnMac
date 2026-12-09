@@ -62,10 +62,22 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
-codesign --force --deep --sign - "${APP_BUNDLE}"
+# Bundle QEMU + its dylibs so the app runs without Homebrew (BUNDLE_QEMU=0 to skip).
+# Built from the local Homebrew install: `brew install qemu` on the build machine only.
+if [ "${BUNDLE_QEMU:-1}" = "1" ]; then
+    "$(dirname "$0")/scripts/bundle_qemu.sh" "${APP_BUNDLE}"
+fi
 
-rm -rf "/Applications/${APP_BUNDLE}"
-cp -R "${APP_BUNDLE}" "/Applications/${APP_BUNDLE}"
+# Sign the app itself last. No --deep: it would re-sign Resources/bin/qemu-system-aarch64 without
+# its hypervisor entitlement; nested code is already signed inside-out by bundle_qemu.sh.
+codesign --force --sign - "${APP_BUNDLE}"
+codesign --verify --strict "${APP_BUNDLE}"
+
+# SKIP_INSTALL=1 builds without replacing /Applications/WinOnMac.app (e.g. while a VM is running)
+if [ "${SKIP_INSTALL:-0}" != "1" ]; then
+    rm -rf "/Applications/${APP_BUNDLE}"
+    cp -R "${APP_BUNDLE}" "/Applications/${APP_BUNDLE}"
+fi
 
 echo "Packaging ${APP_NAME}.dmg installer..."
 rm -rf dmg_staging "${APP_NAME}.dmg"
