@@ -59,7 +59,7 @@ struct CreateVMWizardView: View {
                     
                     Picker("가상화 아키텍처", selection: $architecture) {
                         ForEach(VMArchitecture.allCases) { arch in
-                            Text(arch.rawValue).tag(arch)
+                            Text(arch.displayName).tag(arch)
                         }
                     }
                 }
@@ -89,7 +89,7 @@ struct CreateVMWizardView: View {
                         ForEach(HostHardwareProfile.memoryOptionsMB, id: \.self) { mb in
                             let gb = Double(mb) / 1024.0
                             let label = (mb == HostHardwareProfile.recommendedMemoryMB)
-                                ? String(format: "%.0f GB (%d MB) - 현재 Mac 권장", gb, mb)
+                                ? String(format: String(localized: "%.0f GB (%d MB) - 현재 Mac 권장"), gb, mb)
                                 : String(format: "%.0f GB (%d MB)", gb, mb)
                             Text(label).tag(mb)
                         }

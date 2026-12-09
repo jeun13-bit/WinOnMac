@@ -60,12 +60,12 @@ enum HostHardwareProfile {
         return filtered.isEmpty ? [4096] : filtered
     }
     
-    static let resolutionPresets: [(id: String, label: String, width: Int, height: Int)] = [
-        ("1280x800", "1280 × 800 (16:10 경량·고속)", 1280, 800),
-        ("1440x900", "1440 × 900 (MacBook 16:10 표준)", 1440, 900),
-        ("1680x1050", "1680 × 1050 (대화면 16:10)", 1680, 1050),
-        ("1920x1080", "1920 × 1080 (Full HD 16:9 모니터)", 1920, 1080)
-    ]
+    static var resolutionPresets: [(id: String, label: String, width: Int, height: Int)] { [
+        ("1280x800", String(localized: "1280 × 800 (16:10 경량·고속)"), 1280, 800),
+        ("1440x900", String(localized: "1440 × 900 (MacBook 16:10 표준)"), 1440, 900),
+        ("1680x1050", String(localized: "1680 × 1050 (대화면 16:10)"), 1680, 1050),
+        ("1920x1080", String(localized: "1920 × 1080 (Full HD 16:9 모니터)"), 1920, 1080)
+    ] }
 }
 
 enum VMStatus: String, Codable, CaseIterable {
@@ -91,6 +91,14 @@ enum VMArchitecture: String, Codable, CaseIterable, Identifiable {
     case x86_64 = "x86_64 (Intel 호환 / 멀티코어 에뮬레이션)"
     
     var id: String { rawValue }
+
+    /// rawValue is persisted in vms.json, so the on-screen name lives here instead
+    var displayName: String {
+        switch self {
+        case .arm64: return String(localized: "ARM64 (Apple Silicon 가속 - HVF)")
+        case .x86_64: return String(localized: "x86_64 (Intel 호환 / 멀티코어 에뮬레이션)")
+        }
+    }
     
     var qemuBinaryName: String {
         switch self {

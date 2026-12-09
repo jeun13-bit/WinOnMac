@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "WinOnMac",
+    defaultLocalization: "ko",
     platforms: [
         .macOS(.v14)
     ],
@@ -12,7 +13,11 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "WinOnMac",
-            path: "Sources/WinOnMac"
+            path: "Sources/WinOnMac",
+            resources: [
+                // Korean is the source language; English lives alongside it in the catalog
+                .process("Resources/Localizable.xcstrings")
+            ]
         )
     ]
 )

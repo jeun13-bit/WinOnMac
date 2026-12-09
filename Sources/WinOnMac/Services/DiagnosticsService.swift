@@ -97,26 +97,26 @@ class DiagnosticsService: ObservableObject {
         if finalFix == nil {
             if combined.contains("vvfat") || (combined.contains("fat:") && combined.contains("too many")) {
                 finalSeverity = .error
-                finalFix = "공유 폴더에 파일이 너무 많거나 용량이 커서 QEMU 가상 FAT 드라이브 한계(약 500MB)를 초과했습니다. 전용 공유 폴더로 전환하면 해결됩니다."
+                finalFix = String(localized: "공유 폴더에 파일이 너무 많거나 용량이 커서 QEMU 가상 FAT 드라이브 한계(약 500MB)를 초과했습니다. 전용 공유 폴더로 전환하면 해결됩니다.")
                 finalAutoFix = "disable_shared_folders"
             } else if combined.contains("pflash") && (combined.contains("67108864") || combined.contains("size")) {
                 finalSeverity = .error
-                finalFix = "ARM64 UEFI 펌웨어/NVRAM 이미지 크기가 정확히 64MB가 아닙니다. NVRAM 초기화 및 64MB 패딩 재생성으로 해결할 수 있습니다."
+                finalFix = String(localized: "ARM64 UEFI 펌웨어/NVRAM 이미지 크기가 정확히 64MB가 아닙니다. NVRAM 초기화 및 64MB 패딩 재생성으로 해결할 수 있습니다.")
                 finalAutoFix = "recreate_firmware"
             } else if combined.contains("address already in use") || combined.contains("failed to bind") {
                 finalSeverity = .error
-                finalFix = "포트 포워딩 포트가 이미 다른 프로세스에서 사용 중입니다. 대체 포트로 자동 변경할 수 있습니다."
+                finalFix = String(localized: "포트 포워딩 포트가 이미 다른 프로세스에서 사용 중입니다. 대체 포트로 자동 변경할 수 있습니다.")
                 finalAutoFix = "cleanup_stale_processes"
             } else if combined.contains("swtpm") && (combined.contains("socket") || combined.contains("ctrl") || combined.contains("lock")) {
                 finalSeverity = .error
-                finalFix = "TPM 2.0 소켓 충돌 또는 잠금 파일이 남아 있습니다. 소켓 초기화로 해결됩니다."
+                finalFix = String(localized: "TPM 2.0 소켓 충돌 또는 잠금 파일이 남아 있습니다. 소켓 초기화로 해결됩니다.")
                 finalAutoFix = "reset_tpm_socket"
             } else if combined.contains("permission denied") || combined.contains("operation not permitted") {
                 finalSeverity = .error
-                finalFix = "macOS 파일 접근 권한이 거부되었습니다. 시스템 설정 > 개인정보 보호 및 보안 > 파일 및 폴더에서 권한을 허용해 주세요."
+                finalFix = String(localized: "macOS 파일 접근 권한이 거부되었습니다. 시스템 설정 > 개인정보 보호 및 보안 > 파일 및 폴더에서 권한을 허용해 주세요.")
             } else if combined.contains("hvf") && combined.contains("error") {
                 finalSeverity = .critical
-                finalFix = "Apple Hypervisor.framework 가속 초기화 오류입니다. CPU 코어 수나 RAM 할당량을 권장 범위로 조정하세요."
+                finalFix = String(localized: "Apple Hypervisor.framework 가속 초기화 오류입니다. CPU 코어 수나 RAM 할당량을 권장 범위로 조정하세요.")
                 finalAutoFix = "host_ram"
             }
         }
@@ -215,18 +215,18 @@ class DiagnosticsService: ObservableObject {
         let qemuBin = backend.findExecutable(config.architecture.qemuBinaryName)
         checks.append(PreFlightCheckItem(
             id: "qemu_bin",
-            title: "QEMU 하이퍼바이저 실행 파일 (\(config.architecture.qemuBinaryName))",
+            title: String(localized: "QEMU 하이퍼바이저 실행 파일 (\(config.architecture.qemuBinaryName))"),
             passed: qemuBin != nil,
-            detail: qemuBin ?? "찾을 수 없음 (Homebrew 또는 번들 경로 확인 필요)"
+            detail: qemuBin ?? String(localized: "찾을 수 없음 (Homebrew 또는 번들 경로 확인 필요)")
         ))
         
         if config.enableTPM && config.architecture == .x86_64 {
             let swtpmBin = backend.findExecutable("swtpm")
             checks.append(PreFlightCheckItem(
                 id: "swtpm_bin",
-                title: "TPM 2.0 에뮬레이터 (swtpm)",
+                title: String(localized: "TPM 2.0 에뮬레이터 (swtpm)"),
                 passed: swtpmBin != nil,
-                detail: swtpmBin ?? "swtpm 미설치"
+                detail: swtpmBin ?? String(localized: "swtpm 미설치")
             ))
         }
         
@@ -235,19 +235,19 @@ class DiagnosticsService: ObservableObject {
         let ramSafe = config.memoryMB <= maxRecommendedMB
         checks.append(PreFlightCheckItem(
             id: "host_ram",
-            title: "메모리(RAM) 할당 안정성 검사 (\(totalHostRAMMB / 1024)GB Mac 보호)",
+            title: String(localized: "메모리(RAM) 할당 안정성 검사 (\(totalHostRAMMB / 1024)GB Mac 보호)"),
             passed: ramSafe,
-            detail: "할당: \(config.memoryMB)MB / 안전 상한: \(maxRecommendedMB)MB (호스트 전체: \(totalHostRAMMB)MB)",
+            detail: String(localized: "할당: \(config.memoryMB)MB / 안전 상한: \(maxRecommendedMB)MB (호스트 전체: \(totalHostRAMMB)MB)"),
             canAutoFix: !ramSafe,
-            fixTitle: "권장 용량(\(HostHardwareProfile.recommendedMemoryMB)MB)으로 자동 조정"
+            fixTitle: String(localized: "권장 용량(\(HostHardwareProfile.recommendedMemoryMB)MB)으로 자동 조정")
         ))
         
         let freeGB = getFreeDiskSpaceGB(path: config.vmDirectoryPath)
         checks.append(PreFlightCheckItem(
             id: "host_disk",
-            title: "Mac 여유 저장공간 검사",
+            title: String(localized: "Mac 여유 저장공간 검사"),
             passed: freeGB >= 15,
-            detail: "현재 여유 공간: 약 \(freeGB) GB (최소 15GB 권장)"
+            detail: String(localized: "현재 여유 공간: 약 \(freeGB) GB (최소 15GB 권장)")
         ))
         
         if config.enableUEFI && config.architecture == .arm64 {
@@ -257,11 +257,11 @@ class DiagnosticsService: ObservableObject {
             let firmwareReady = (codeSize == expectedSize && nvramSize == expectedSize)
             checks.append(PreFlightCheckItem(
                 id: "uefi_pflash",
-                title: "UEFI 펌웨어 및 NVRAM 규격 (64MB PFlash)",
+                title: String(localized: "UEFI 펌웨어 및 NVRAM 규격 (64MB PFlash)"),
                 passed: firmwareReady,
-                detail: firmwareReady ? "정상 (64MB 검증 완료)" : "부팅 시 자동 생성 예정",
+                detail: firmwareReady ? String(localized: "정상 (64MB 검증 완료)") : String(localized: "부팅 시 자동 생성 예정"),
                 canAutoFix: !firmwareReady,
-                fixTitle: "지금 즉시 64MB 펌웨어 생성"
+                fixTitle: String(localized: "지금 즉시 64MB 펌웨어 생성")
             ))
         }
         
@@ -270,13 +270,13 @@ class DiagnosticsService: ObservableObject {
             let vvfatSafe = folderSizeMB <= QEMUBackendService.sharedFolderLimitMB
             checks.append(PreFlightCheckItem(
                 id: "shared_folder_vvfat",
-                title: "공유 폴더(VVFAT) 용량 초과 방지 검사",
+                title: String(localized: "공유 폴더(VVFAT) 용량 초과 방지 검사"),
                 passed: vvfatSafe,
                 detail: vvfatSafe
-                    ? "안전 (\(firstShare.name): 약 \(folderSizeMB)MB < 500MB 한계)"
-                    : "'\(firstShare.name)' 폴더가 \(QEMUBackendService.sharedFolderLimitMB)MB를 넘어 이번 부팅에서는 Windows에 보이지 않습니다. 큰 파일을 폴더 밖으로 옮겨 주세요.",
+                    ? String(localized: "안전 (\(firstShare.name): 약 \(folderSizeMB)MB < 500MB 한계)")
+                    : String(localized: "'\(firstShare.name)' 폴더가 \(QEMUBackendService.sharedFolderLimitMB)MB를 넘어 이번 부팅에서는 Windows에 보이지 않습니다. 큰 파일을 폴더 밖으로 옮겨 주세요."),
                 canAutoFix: !vvfatSafe,
-                fixTitle: "전용 빈 공유 폴더로 전환"
+                fixTitle: String(localized: "전용 빈 공유 폴더로 전환")
             ))
         }
         
@@ -288,13 +288,13 @@ class DiagnosticsService: ObservableObject {
         }
         checks.append(PreFlightCheckItem(
             id: "port_check",
-            title: "네트워크 포트 포워딩 충돌 검사",
+            title: String(localized: "네트워크 포트 포워딩 충돌 검사"),
             passed: portConflicts.isEmpty,
             detail: portConflicts.isEmpty
-                ? "정상 (모든 포트 사용 가능)"
-                : "충돌 감지됨: 포트 \(portConflicts.map(String.init).joined(separator: ", "))",
+                ? String(localized: "정상 (모든 포트 사용 가능)")
+                : String(localized: "충돌 감지됨: 포트 \(portConflicts.map(String.init).joined(separator: ", "))"),
             canAutoFix: !portConflicts.isEmpty,
-            fixTitle: "대체 포트로 자동 변경"
+            fixTitle: String(localized: "대체 포트로 자동 변경")
         ))
         
         preFlightResults[config.id] = checks

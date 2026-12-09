@@ -73,7 +73,7 @@ struct ContentView: View {
                 )
             } else {
                 ContentUnavailableView(
-                    "선택된 Windows 가상머신이 없습니다",
+                    String(localized: "선택된 Windows 가상머신이 없습니다"),
                     systemImage: "desktopcomputer",
                     description: Text("왼쪽 사이드바에서 가상머신을 선택하거나 '새 Windows 추가' 버튼을 눌러 시작하세요.")
                 )
@@ -83,7 +83,7 @@ struct ContentView: View {
             CreateVMWizardView(store: store)
         }
         .confirmationDialog(
-            "가상머신을 삭제할까요?",
+            String(localized: "가상머신을 삭제할까요?"),
             isPresented: Binding(get: { pendingDeleteID != nil }, set: { if !$0 { pendingDeleteID = nil } }),
             titleVisibility: .visible
         ) {
@@ -103,7 +103,7 @@ struct ContentView: View {
         let isPaused = (status == .paused)
         let installed = vm.isOSInstalled
         let dotColor: Color = isRunning ? Color(nsColor: .systemGreen) : (isPaused ? Color(nsColor: .systemOrange) : .secondary.opacity(0.5))
-        let statusLabel: String = isRunning ? "실행 중" : (isPaused ? "일시정지됨" : (installed ? "꺼짐 · \(vm.diskUsageGBString)" : "설치 필요"))
+        let statusLabel: String = isRunning ? String(localized: "실행 중") : (isPaused ? String(localized: "일시정지됨") : (installed ? String(localized: "꺼짐 · \(vm.diskUsageGBString)") : String(localized: "설치 필요")))
         
         return HStack(spacing: 10) {
             VMTileIcon(isLive: isRunning || isPaused, size: 30)

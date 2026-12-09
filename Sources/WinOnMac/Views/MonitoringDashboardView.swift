@@ -48,33 +48,33 @@ struct MonitoringDashboardView: View {
     private var telemetryHeader: some View {
         HStack(spacing: 14) {
             metricCard(
-                title: "QEMU 하이퍼바이저",
-                value: currentMetrics.qemuPID != nil ? "PID \(currentMetrics.qemuPID!)" : "대기 중",
-                subtitle: "상태: \(currentMetrics.vmState.uppercased())",
+                title: String(localized: "QEMU 하이퍼바이저"),
+                value: currentMetrics.qemuPID != nil ? "PID \(currentMetrics.qemuPID!)" : String(localized: "대기 중"),
+                subtitle: String(localized: "상태: \(currentMetrics.vmState.uppercased())"),
                 icon: "cpu.fill",
                 color: currentMetrics.qemuPID != nil ? .green : .secondary
             )
             
             metricCard(
-                title: "TPM 2.0 에뮬레이터",
-                value: currentMetrics.tpmPID != nil ? "PID \(currentMetrics.tpmPID!)" : "대기 중",
-                subtitle: backend.isSwtpmInstalled ? "swtpm 준비됨" : "미설치",
+                title: String(localized: "TPM 2.0 에뮬레이터"),
+                value: currentMetrics.tpmPID != nil ? "PID \(currentMetrics.tpmPID!)" : String(localized: "대기 중"),
+                subtitle: backend.isSwtpmInstalled ? String(localized: "swtpm 준비됨") : String(localized: "미설치"),
                 icon: "checkmark.shield.fill",
                 color: currentMetrics.tpmPID != nil ? .blue : .secondary
             )
             
             metricCard(
-                title: "실시간 CPU 점유율",
+                title: String(localized: "실시간 CPU 점유율"),
                 value: String(format: "%.1f%%", currentMetrics.cpuPercent),
-                subtitle: "할당: \(vm.cpuCores) 코어 (HVF 가속)",
+                subtitle: String(localized: "할당: \(vm.cpuCores) 코어 (HVF 가속)"),
                 icon: "gauge.with.dots.needle.67percent",
                 color: currentMetrics.cpuPercent > 250 ? .orange : .indigo
             )
             
             metricCard(
-                title: "실시간 메모리(RSS)",
+                title: String(localized: "실시간 메모리(RSS)"),
                 value: String(format: "%.0f MB", currentMetrics.memoryMB),
-                subtitle: "할당 한도: \(vm.memoryMB) MB",
+                subtitle: String(localized: "할당 한도: \(vm.memoryMB) MB"),
                 icon: "memorychip.fill",
                 color: .teal
             )
@@ -184,7 +184,7 @@ struct MonitoringDashboardView: View {
                     Button {
                         copyDiagnosticReportToClipboard()
                     } label: {
-                        Label(copyFeedback ? "클립보드에 복사됨!" : "AI 분석용 진단 리포트 복사", systemImage: copyFeedback ? "checkmark" : "doc.on.doc")
+                        Label(copyFeedback ? String(localized: "클립보드에 복사됨!") : String(localized: "AI 분석용 진단 리포트 복사"), systemImage: copyFeedback ? "checkmark" : "doc.on.doc")
                             .font(.caption)
                     }
                     .buttonStyle(.bordered)

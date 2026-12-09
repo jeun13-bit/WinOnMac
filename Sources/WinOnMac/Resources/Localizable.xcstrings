@@ -1,0 +1,2404 @@
+{
+  "sourceLanguage": "ko",
+  "strings": {
+    "": {
+      "shouldTranslate": false
+    },
+    "%.0f GB (%d MB) - 현재 Mac 권장": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%.0f GB (%d MB) - Recommended for this Mac"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$.0f GB (%2$d MB) - 현재 Mac 권장"
+          }
+        }
+      }
+    },
+    "%@ 저장됨 · 저장 칸은 1개이며 새로 저장하면 덮어씁니다": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved %@ · There is one snapshot slot; saving again replaces it"
+          }
+        }
+      }
+    },
+    "%lld 코어 (최대 %lld 코어)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld cores (max %lld)"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$lld 코어 (최대 %2$lld 코어)"
+          }
+        }
+      }
+    },
+    "%lld코어": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld cores"
+          }
+        }
+      }
+    },
+    "100% 창모드": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "100% Window"
+          }
+        }
+      }
+    },
+    "100% 창모드 정렬 (1:1 픽셀)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fit Window to 100% (1:1 Pixels)"
+          }
+        }
+      }
+    },
+    "1280 × 800 (16:10 경량·고속)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1280 × 800 (16:10, light and fast)"
+          }
+        }
+      }
+    },
+    "1440 × 900 (MacBook 16:10 표준)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1440 × 900 (16:10, MacBook standard)"
+          }
+        }
+      }
+    },
+    "1680 × 1050 (대화면 16:10)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1680 × 1050 (16:10, large display)"
+          }
+        }
+      }
+    },
+    "1920 × 1080 (Full HD 16:9 모니터)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1920 × 1080 (16:9, Full HD monitor)"
+          }
+        }
+      }
+    },
+    "1단계 완료: 가상화 엔진 준비됨": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Step 1 done: virtualization engine ready"
+          }
+        }
+      }
+    },
+    "1단계: 가상화 엔진 원클릭 설치 필요": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Step 1: Install the virtualization engine (one click)"
+          }
+        }
+      }
+    },
+    "2단계: Windows 11 ARM64 설치 ISO 선택": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Step 2: Choose a Windows 11 ARM64 installer ISO"
+          }
+        }
+      }
+    },
+    "AI 분석용 진단 리포트 복사": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Diagnostic Report for AI Analysis"
+          }
+        }
+      }
+    },
+    "ARM64 (Apple Silicon 가속 - HVF)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ARM64 (Apple Silicon accelerated - HVF)"
+          }
+        }
+      }
+    },
+    "ARM64 UEFI 펌웨어/NVRAM 이미지 크기가 정확히 64MB가 아닙니다. NVRAM 초기화 및 64MB 패딩 재생성으로 해결할 수 있습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The ARM64 UEFI firmware/NVRAM image is not exactly 64 MB. Resetting NVRAM and regenerating it with 64 MB padding will fix this."
+          }
+        }
+      }
+    },
+    "Apple Hypervisor.framework 가속 초기화 오류입니다. CPU 코어 수나 RAM 할당량을 권장 범위로 조정하세요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Hypervisor.framework failed to initialize. Adjust the CPU core count or RAM allocation to the recommended range."
+          }
+        }
+      }
+    },
+    "CPU 코어 할당": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CPU Cores"
+          }
+        }
+      }
+    },
+    "CPU 코어: %lld 코어 (최대 %lld 코어)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CPU cores: %lld (max %lld)"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "new",
+            "value": "CPU 코어: %1$lld 코어 (최대 %2$lld 코어)"
+          }
+        }
+      }
+    },
+    "Finder에서 폴더 열기": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show in Finder"
+          }
+        }
+      }
+    },
+    "Finder와 Windows 탐색기에서 함께 엽니다": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens in both Finder and Windows File Explorer"
+          }
+        }
+      }
+    },
+    "Homebrew가 설치되어 있지 않아 터미널(Terminal)을 통해 Homebrew 및 QEMU 엔진 설치 창을 열었습니다. 터미널에서 Mac 암호를 입력하면 설치가 완료됩니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Homebrew is not installed, so a Terminal window was opened to install Homebrew and the QEMU engine. Enter your Mac password in Terminal to finish the installation."
+          }
+        }
+      }
+    },
+    "Homebrew를 통해 QEMU 하이퍼바이저 및 TPM 2.0(swtpm) 엔진 자동 설치를 시작합니다...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installing the QEMU hypervisor and TPM 2.0 (swtpm) engine with Homebrew..."
+          }
+        }
+      }
+    },
+    "ISO 마운트 & 재설치": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mount ISO & Reinstall"
+          }
+        }
+      }
+    },
+    "ISO 선택...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose ISO..."
+          }
+        }
+      }
+    },
+    "ISO 파일 선택...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose ISO File..."
+          }
+        }
+      }
+    },
+    "ISO 파일을 연결하고 상단의 [Windows 설치 시작]만 누르면 TPM 우회와 드라이버 설치가 모두 자동으로 진행됩니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attach an ISO file and click [Start Installation] above. The TPM bypass and driver installation happen automatically."
+          }
+        }
+      }
+    },
+    "MS 공식 ISO 받기": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get the Official ISO from Microsoft"
+          }
+        }
+      }
+    },
+    "Mac Finder에서 Windows 공유 폴더를 열었습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opened the Windows shared folder in Finder."
+          }
+        }
+      }
+    },
+    "Mac Finder에서 Windows 공유 폴더를 엽니다": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens the Windows shared folder in Finder"
+          }
+        }
+      }
+    },
+    "Mac Finder와 Windows 탐색기에서 공유 폴더를 열었습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opened the shared folder in Finder and Windows File Explorer."
+          }
+        }
+      }
+    },
+    "Mac ↔ Windows 공유 폴더": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac ↔ Windows Shared Folder"
+          }
+        }
+      }
+    },
+    "Mac ↔ Windows 공유 폴더 & 네트워크": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac ↔ Windows Shared Folders & Network"
+          }
+        }
+      }
+    },
+    "Mac 여유 저장공간 검사": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac Free Storage Check"
+          }
+        }
+      }
+    },
+    "Mac과 Windows에서 복사한 텍스트를 자동 동기화합니다": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keeps copied text in sync between Mac and Windows"
+          }
+        }
+      }
+    },
+    "QEMU 하이퍼바이저": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QEMU Hypervisor"
+          }
+        }
+      }
+    },
+    "QEMU 하이퍼바이저 실행 파일 (%@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QEMU Hypervisor Executable (%@)"
+          }
+        }
+      }
+    },
+    "TPM 2.0 보안 우회 및 무인 응답 활성화": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bypass TPM 2.0 Check & Enable Unattended Setup"
+          }
+        }
+      }
+    },
+    "TPM 2.0 보안 우회 및 무인 자동 설치 구성": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bypass TPM 2.0 Check & Set Up Unattended Install"
+          }
+        }
+      }
+    },
+    "TPM 2.0 소켓 충돌 또는 잠금 파일이 남아 있습니다. 소켓 초기화로 해결됩니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A TPM 2.0 socket conflict or leftover lock file was found. Resetting the socket will fix this."
+          }
+        }
+      }
+    },
+    "TPM 2.0 에뮬레이터": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TPM 2.0 Emulator"
+          }
+        }
+      }
+    },
+    "TPM 2.0 에뮬레이터 (swtpm)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TPM 2.0 Emulator (swtpm)"
+          }
+        }
+      }
+    },
+    "UEFI 부트 펌웨어 및 64MB NVRAM 활성화": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable UEFI Boot Firmware & 64 MB NVRAM"
+          }
+        }
+      }
+    },
+    "UEFI 펌웨어 및 NVRAM 규격 (64MB PFlash)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "UEFI Firmware & NVRAM Format (64 MB PFlash)"
+          }
+        }
+      }
+    },
+    "WinOnMac": {
+      "shouldTranslate": false
+    },
+    "WinOnMac 알림": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WinOnMac"
+          }
+        }
+      }
+    },
+    "WinOnMac 제어판 열기": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open WinOnMac Control Panel"
+          }
+        }
+      }
+    },
+    "Windows 11 가상머신을 부팅하고 있습니다...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Booting the Windows 11 virtual machine..."
+          }
+        }
+      }
+    },
+    "Windows 11 가상머신이 실행 중입니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Windows 11 virtual machine is running."
+          }
+        }
+      }
+    },
+    "Windows 11 초경량 다이어트 및 최적화가 완료되었습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows 11 slimming and optimization is complete."
+          }
+        }
+      }
+    },
+    "Windows ISO 마운트 & OS 재설치 마법사": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows ISO Mount & Reinstall Assistant"
+          }
+        }
+      }
+    },
+    "Windows 다이어트": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slim Down Windows"
+          }
+        }
+      }
+    },
+    "Windows 도우미가 연결되지 않았습니다. Windows의 MAC SHARED 드라이브에서 1_Click_Install_Network_And_Display.bat을 한 번 실행해 주세요. 연결되면 2분 안에 자동으로 실행됩니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Windows helper isn't connected. In Windows, run 1_Click_Install_Network_And_Display.bat once from the MAC SHARED drive. Once it connects, the command runs automatically within 2 minutes."
+          }
+        }
+      }
+    },
+    "Windows 드라이버를 내려받고 있습니다... (처음 한 번만)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloading Windows drivers... (first time only)"
+          }
+        }
+      }
+    },
+    "Windows 디스크, 스냅샷, 공유 폴더를 포함한 가상머신 폴더 전체가 삭제되며 되돌릴 수 없습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The entire virtual machine folder, including the Windows disk, snapshots, and shared folder, will be deleted. This cannot be undone."
+          }
+        }
+      }
+    },
+    "Windows 설치 준비": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prepare Windows Installation"
+          }
+        }
+      }
+    },
+    "Windows 시작": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start Windows"
+          }
+        }
+      }
+    },
+    "Windows 실행 중에 누르시면 화면에서 바로 실행됩니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click this while Windows is running and it opens right on the Windows screen."
+          }
+        }
+      }
+    },
+    "Windows 전체화면 모드를 전환했습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toggled Windows full screen."
+          }
+        }
+      }
+    },
+    "Windows 종료 중...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shutting Down Windows..."
+          }
+        }
+      }
+    },
+    "Windows 창 보기": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Windows Window"
+          }
+        }
+      }
+    },
+    "Windows 창을 %@ (100%% 원래 크기)로 정렬했습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resized the Windows window to %@ (100%%, actual size)."
+          }
+        }
+      }
+    },
+    "Windows 창을 숨기고 일시정지했습니다. CPU 사용이 0%가 됩니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hid the Windows window and paused Windows. It now uses no CPU."
+          }
+        }
+      }
+    },
+    "Windows 창이 다시 열리며 일시정지 상태에서 복귀했습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows resumed and its window is open again."
+          }
+        }
+      }
+    },
+    "Windows 화면 중앙에 초경량 다이어트 도구를 실행합니다...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opening the slimming tool in the middle of the Windows screen..."
+          }
+        }
+      }
+    },
+    "Windows가 별도 창에서 실행 중입니다": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows is running in a separate window"
+          }
+        }
+      }
+    },
+    "Windows가 아직 종료 중입니다. 응답이 없으면 [강제 종료]를 사용하세요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows is still shutting down. If it stops responding, use [Force Stop]."
+          }
+        }
+      }
+    },
+    "Windows를 강제 종료할까요?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Force stop Windows?"
+          }
+        }
+      }
+    },
+    "Windows를 강제 종료했습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows was force stopped."
+          }
+        }
+      }
+    },
+    "Windows를 끈 상태에서 저장하면 문제가 생겼을 때 이 시점으로 되돌릴 수 있습니다": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save while Windows is off so you can return to this point if something goes wrong"
+          }
+        }
+      }
+    },
+    "Windows를 일시정지했습니다. CPU 사용이 0%가 됩니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows is paused. It now uses no CPU."
+          }
+        }
+      }
+    },
+    "Windows를 종료하면 저장하거나 복원할 수 있습니다": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shut down Windows to save or restore"
+          }
+        }
+      }
+    },
+    "Windows를 종료한 뒤 사용할 수 있습니다": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Available after Windows shuts down"
+          }
+        }
+      }
+    },
+    "Windows에 명령을 보냈습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent the command to Windows."
+          }
+        }
+      }
+    },
+    "Windows에 종료 신호를 보냈습니다. Windows가 스스로 종료되면 창이 닫힙니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent a shutdown signal to Windows. The window closes once Windows finishes shutting down."
+          }
+        }
+      }
+    },
+    "Windows에서 내용 확인 후 시작 · 복원 지점 자동 생성": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review in Windows before starting · Creates a restore point first"
+          }
+        }
+      }
+    },
+    "macOS CoreAudio 사운드 출력 연동": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play Sound Through macOS CoreAudio"
+          }
+        }
+      }
+    },
+    "macOS 파일 접근 권한이 거부되었습니다. 시스템 설정 > 개인정보 보호 및 보안 > 파일 및 폴더에서 권한을 허용해 주세요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS denied file access. Allow access in System Settings > Privacy & Security > Files and Folders."
+          }
+        }
+      }
+    },
+    "qemu-img 실행 파일을 찾을 수 없습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't find the qemu-img executable."
+          }
+        }
+      }
+    },
+    "swtpm 미설치": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "swtpm not installed"
+          }
+        }
+      }
+    },
+    "swtpm 준비됨": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "swtpm ready"
+          }
+        }
+      }
+    },
+    "x86_64 (Intel 호환 / 멀티코어 에뮬레이션)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "x86_64 (Intel compatible / multi-core emulation)"
+          }
+        }
+      }
+    },
+    "⏸ Windows 일시정지 (CPU 0% · 창 숨김)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⏸ Pause Windows (No CPU Use · Hide Window)"
+          }
+        }
+      }
+    },
+    "⏸ Windows를 일시정지했습니다. CPU 사용이 0%가 되어 Mac이 가벼워지고 배터리가 오래갑니다. [재개]를 누르면 바로 이어집니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⏸ Windows is paused. It uses no CPU, so your Mac stays responsive and the battery lasts longer. Click [Resume] to pick up where you left off."
+          }
+        }
+      }
+    },
+    "▶ Windows 즉시 재개 (창 복원)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "▶ Resume Windows (Restore Window)"
+          }
+        }
+      }
+    },
+    "▶ Windows 창이 다시 열리며 일시정지 상태에서 즉시 복귀했습니다!": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "▶ Windows resumed and its window is open again."
+          }
+        }
+      }
+    },
+    "⚠️ 설치 중 오류 발생 (종료 코드: %d)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⚠️ Installation failed (exit code: %d)"
+          }
+        }
+      }
+    },
+    "⚡ Windows 다이어트 실행 (RAM/프로세스 정리)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⚡ Slim Down Windows (Free RAM & Processes)"
+          }
+        }
+      }
+    },
+    "✅ 설치 완료! 이제 바로 [Windows 시작] 버튼을 누르실 수 있습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "✅ Installation complete. You can now click [Start Windows]."
+          }
+        }
+      }
+    },
+    "가상 NVMe 디스크: %lld GB (동적 할당)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Virtual NVMe disk: %lld GB (grows as needed)"
+          }
+        }
+      }
+    },
+    "가상 디스크 빈 공간 압축을 진행하고 있습니다...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compacting free space in the virtual disk..."
+          }
+        }
+      }
+    },
+    "가상머신": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Virtual Machines"
+          }
+        }
+      }
+    },
+    "가상머신 삭제...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete Virtual Machine..."
+          }
+        }
+      }
+    },
+    "가상머신 생성": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create Virtual Machine"
+          }
+        }
+      }
+    },
+    "가상머신 설정": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Virtual Machine Settings"
+          }
+        }
+      }
+    },
+    "가상머신 설정 및 진단 도구": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Virtual machine settings and diagnostic tools"
+          }
+        }
+      }
+    },
+    "가상머신 실행 중 오류가 감지되었습니다. 툴바의 [설정 › 시스템 진단]을 확인하세요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An error was detected while the virtual machine was running. Check [Settings › System Diagnostics] in the toolbar."
+          }
+        }
+      }
+    },
+    "가상머신 이름": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Virtual Machine Name"
+          }
+        }
+      }
+    },
+    "가상머신을 삭제할까요?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete this virtual machine?"
+          }
+        }
+      }
+    },
+    "가상머신이 꺼져 있을 때만 디스크 압축 최적화를 실행할 수 있습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The disk can only be compacted while the virtual machine is off."
+          }
+        }
+      }
+    },
+    "가상머신이 실행 중일 때는 하드웨어 사양을 변경할 수 없습니다. [안전 종료] 후 변경해 주세요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hardware settings can't be changed while the virtual machine is running. Shut it down first."
+          }
+        }
+      }
+    },
+    "가상머신이 안전하게 종료되었습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The virtual machine shut down safely."
+          }
+        }
+      }
+    },
+    "가상머신이 완전히 종료된 상태에서 디스크 용량 회수를 실행할 수 있습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disk space can only be reclaimed after the virtual machine has fully shut down."
+          }
+        }
+      }
+    },
+    "가상화 아키텍처": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Architecture"
+          }
+        }
+      }
+    },
+    "가상화 엔진": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Virtualization engine"
+          }
+        }
+      }
+    },
+    "가상화 엔진 로그": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Virtualization Engine Log"
+          }
+        }
+      }
+    },
+    "가상화 엔진 설치됨": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Virtualization engine installed"
+          }
+        }
+      }
+    },
+    "강제 종료": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Force Stop"
+          }
+        }
+      }
+    },
+    "게스트 에이전트 연결됨": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guest agent connected"
+          }
+        }
+      }
+    },
+    "경고": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warnings"
+          }
+        }
+      }
+    },
+    "경고: '%@' 폴더가 480MB를 초과하여 VVFAT 부팅 에러를 유발할 수 있습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warning: the '%@' folder is over 480 MB and may cause a VVFAT boot error."
+          }
+        }
+      }
+    },
+    "공유 폴더 & 네트워크": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared Folders & Network"
+          }
+        }
+      }
+    },
+    "공유 폴더 열기": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Shared Folder"
+          }
+        }
+      }
+    },
+    "공유 폴더(VVFAT) 용량 초과 방지 검사": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared Folder (VVFAT) Size Check"
+          }
+        }
+      }
+    },
+    "공유 폴더에 파일이 너무 많거나 용량이 커서 QEMU 가상 FAT 드라이브 한계(약 500MB)를 초과했습니다. 전용 공유 폴더로 전환하면 해결됩니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The shared folder has too many files or is too large for QEMU's virtual FAT drive (about 500 MB). Switching to a dedicated shared folder will fix this."
+          }
+        }
+      }
+    },
+    "권장 용량(%lldMB)으로 자동 조정": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set to Recommended (%lld MB)"
+          }
+        }
+      }
+    },
+    "기록된 에러나 이벤트가 없습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No errors or events recorded."
+          }
+        }
+      }
+    },
+    "기본 정보 및 아키텍처": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Basics & Architecture"
+          }
+        }
+      }
+    },
+    "기본 화면 해상도": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default Display Resolution"
+          }
+        }
+      }
+    },
+    "기존 디스크(.qcow2/.img) 복제 가져오기 (선택 사항)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import a copy of an existing disk (.qcow2/.img) (optional)"
+          }
+        }
+      }
+    },
+    "꺼짐": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off"
+          }
+        }
+      }
+    },
+    "꺼짐 · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off · %@"
+          }
+        }
+      }
+    },
+    "네트워크 포트 포워딩 충돌 검사": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Port Forwarding Conflict Check"
+          }
+        }
+      }
+    },
+    "대기 중": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idle"
+          }
+        }
+      }
+    },
+    "대체 포트로 자동 변경": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to Free Ports"
+          }
+        }
+      }
+    },
+    "디스크": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disk"
+          }
+        }
+      }
+    },
+    "디스크 다이어트 완료! (%.1f GB → %.1f GB)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disk compacted (%.1f GB → %.1f GB)."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "new",
+            "value": "디스크 다이어트 완료! (%1$.1f GB → %2$.1f GB)"
+          }
+        }
+      }
+    },
+    "디스크 선택...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Disk..."
+          }
+        }
+      }
+    },
+    "디스크 압축 중 오류가 발생했습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An error occurred while compacting the disk."
+          }
+        }
+      }
+    },
+    "디스크 압축 중...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compacting Disk..."
+          }
+        }
+      }
+    },
+    "디스크 용량 회수": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reclaim Disk Space"
+          }
+        }
+      }
+    },
+    "로그 폴더 열기": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Log Folder"
+          }
+        }
+      }
+    },
+    "먼저 가상화 엔진을 설치하세요": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install the virtualization engine first"
+          }
+        }
+      }
+    },
+    "메모리": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Memory"
+          }
+        }
+      }
+    },
+    "메모리 (RAM)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Memory (RAM)"
+          }
+        }
+      }
+    },
+    "메모리(RAM) 할당 안정성 검사 (%lldGB Mac 보호)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Memory (RAM) Allocation Check (protecting a %lld GB Mac)"
+          }
+        }
+      }
+    },
+    "미설치": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not installed"
+          }
+        }
+      }
+    },
+    "미설치 (Homebrew로 원클릭 설치 가능)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not installed (one-click install with Homebrew)"
+          }
+        }
+      }
+    },
+    "복원": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore"
+          }
+        }
+      }
+    },
+    "복원 실패 (현재 디스크는 그대로입니다): %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore failed (the current disk wasn't changed): %@"
+          }
+        }
+      }
+    },
+    "복원 지점 없음": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No restore point"
+          }
+        }
+      }
+    },
+    "복원 지점 있음": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore point saved"
+          }
+        }
+      }
+    },
+    "복원...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore..."
+          }
+        }
+      }
+    },
+    "복원은 Windows를 종료한 뒤에 할 수 있습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shut down Windows before restoring."
+          }
+        }
+      }
+    },
+    "부팅 시 자동 생성 예정": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Will be created at boot"
+          }
+        }
+      }
+    },
+    "부팅 전 8대 핵심 장애 요인(ISO 무결성, 64MB NVRAM, VVFAT 용량 초과, 포트 충돌 등)을 자동 점검합니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checks the most common causes of boot failure (ISO integrity, 64 MB NVRAM, VVFAT size, port conflicts, and more) before startup."
+          }
+        }
+      }
+    },
+    "비우기": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear"
+          }
+        }
+      }
+    },
+    "빈 블록을 압축해 Mac 저장공간을 확보합니다": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compacts empty blocks to free up Mac storage"
+          }
+        }
+      }
+    },
+    "빠른 작업": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Actions"
+          }
+        }
+      }
+    },
+    "사전 부팅 정밀 진단 & 원클릭 자동 복구 (Pre-Flight Health Check)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pre-Flight Health Check & One-Click Repair"
+          }
+        }
+      }
+    },
+    "삭제": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete"
+          }
+        }
+      }
+    },
+    "상태: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "State: %@"
+          }
+        }
+      }
+    },
+    "새 Windows 추가": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Windows"
+          }
+        }
+      }
+    },
+    "새 가상머신 만들기": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Virtual Machine"
+          }
+        }
+      }
+    },
+    "선택된 Windows 가상머신이 없습니다": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Windows Virtual Machine Selected"
+          }
+        }
+      }
+    },
+    "선택한 가상머신 삭제": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete the selected virtual machine"
+          }
+        }
+      }
+    },
+    "설정": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings"
+          }
+        }
+      }
+    },
+    "설치 ISO 경로 (선택 사항)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installer ISO path (optional)"
+          }
+        }
+      }
+    },
+    "설치 시작": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start Installation"
+          }
+        }
+      }
+    },
+    "설치 이미지 (ISO) 또는 기존 디스크 가져오기": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installer Image (ISO) or Existing Disk"
+          }
+        }
+      }
+    },
+    "설치 중...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installing..."
+          }
+        }
+      }
+    },
+    "설치 필요": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Needs installation"
+          }
+        }
+      }
+    },
+    "스냅샷": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Snapshot"
+          }
+        }
+      }
+    },
+    "스냅샷 시점으로 Windows 디스크를 복원했습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restored the Windows disk to the snapshot."
+          }
+        }
+      }
+    },
+    "스냅샷 시점으로 복원할까요?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore to the snapshot?"
+          }
+        }
+      }
+    },
+    "스냅샷 저장 실패: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't save the snapshot: %@"
+          }
+        }
+      }
+    },
+    "스냅샷은 Windows를 종료한 뒤에 저장할 수 있습니다. 켜진 상태에서는 디스크 내용이 완전히 기록되지 않아 복원 시 문제가 생길 수 있습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shut down Windows before saving a snapshot. While it's running, the disk isn't fully written, which can cause problems when you restore."
+          }
+        }
+      }
+    },
+    "스냅샷을 저장했습니다. 언제든 이 시점으로 되돌릴 수 있습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Snapshot saved. You can return to this point at any time."
+          }
+        }
+      }
+    },
+    "시스템 진단 & 모니터링": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System Diagnostics & Monitoring"
+          }
+        }
+      }
+    },
+    "시스템 진단 & 실시간 텔레메트리": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System Diagnostics & Live Telemetry"
+          }
+        }
+      }
+    },
+    "시스템 통합": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System Integration"
+          }
+        }
+      }
+    },
+    "시작 중": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starting"
+          }
+        }
+      }
+    },
+    "실시간 CPU 점유율": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live CPU Usage"
+          }
+        }
+      }
+    },
+    "실시간 메모리(RSS)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live Memory (RSS)"
+          }
+        }
+      }
+    },
+    "실시간 에러 캡처 & 원인 자동 분석 스트림": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live Error Capture & Automatic Analysis"
+          }
+        }
+      }
+    },
+    "실행 로그 대기 중...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for log output..."
+          }
+        }
+      }
+    },
+    "실행 중": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Running"
+          }
+        }
+      }
+    },
+    "실행 중에 누르면 Windows에서 바로 실행됩니다": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click while Windows is running to open it there"
+          }
+        }
+      }
+    },
+    "안전 (%@: 약 %lldMB < 500MB 한계)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK (%@: about %lld MB, under the 500 MB limit)"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "new",
+            "value": "안전 (%1$@: 약 %2$lldMB < 500MB 한계)"
+          }
+        }
+      }
+    },
+    "양방향 클립보드 공유가 꺼졌습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Two-way clipboard sharing is off."
+          }
+        }
+      }
+    },
+    "양방향 클립보드 공유가 켜졌습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Two-way clipboard sharing is on."
+          }
+        }
+      }
+    },
+    "에러/치명적": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Errors/Critical"
+          }
+        }
+      }
+    },
+    "엔진 로그": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engine Log"
+          }
+        }
+      }
+    },
+    "엔진 자동 설치": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install Engine"
+          }
+        }
+      }
+    },
+    "열기": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open"
+          }
+        }
+      }
+    },
+    "영구 로그 파일 위치: %@/latest_report.md (에러 발생 시 저에게 '에러 났어'라고만 말씀하셔도 제가 이 파일을 직접 읽어서 즉시 고쳐드립니다!)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Persistent log file: %@/latest_report.md (share this file when reporting a problem)"
+          }
+        }
+      }
+    },
+    "오류": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Error"
+          }
+        }
+      }
+    },
+    "오류: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Error: %@"
+          }
+        }
+      }
+    },
+    "완료": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
+          }
+        }
+      }
+    },
+    "왼쪽 사이드바에서 가상머신을 선택하거나 '새 Windows 추가' 버튼을 눌러 시작하세요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select a virtual machine in the sidebar, or click 'Add Windows' to get started."
+          }
+        }
+      }
+    },
+    "운영체제 프리셋": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OS Preset"
+          }
+        }
+      }
+    },
+    "이름": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name"
+          }
+        }
+      }
+    },
+    "일시정지": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pause"
+          }
+        }
+      }
+    },
+    "일시정지됨": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paused"
+          }
+        }
+      }
+    },
+    "자동 복구 실행": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repair Automatically"
+          }
+        }
+      }
+    },
+    "자동 원인 분석: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Likely cause: %@"
+          }
+        }
+      }
+    },
+    "재개": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resume"
+          }
+        }
+      }
+    },
+    "저장된 스냅샷이 없습니다. 먼저 [지금 저장]을 눌러 주세요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No snapshot saved yet. Click [Save Now] first."
+          }
+        }
+      }
+    },
+    "전용 빈 공유 폴더로 전환": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to a Dedicated Empty Folder"
+          }
+        }
+      }
+    },
+    "전원 코드를 뽑는 것과 같습니다. 저장하지 않은 작업이 사라지고 Windows 파일이 손상될 수 있습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is like pulling the power cord. Unsaved work will be lost and Windows files may be damaged."
+          }
+        }
+      }
+    },
+    "전체 (%lld)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All (%lld)"
+          }
+        }
+      }
+    },
+    "전체화면": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full Screen"
+          }
+        }
+      }
+    },
+    "전체화면 전환": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toggle Full Screen"
+          }
+        }
+      }
+    },
+    "점검 다시 실행": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run Checks Again"
+          }
+        }
+      }
+    },
+    "정보": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Info"
+          }
+        }
+      }
+    },
+    "정상 (64MB 검증 완료)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK (64 MB verified)"
+          }
+        }
+      }
+    },
+    "정상 (모든 포트 사용 가능)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK (all ports available)"
+          }
+        }
+      }
+    },
+    "종료": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shut Down"
+          }
+        }
+      }
+    },
+    "종료 중": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shutting down"
+          }
+        }
+      }
+    },
+    "준비 완료": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready"
+          }
+        }
+      }
+    },
+    "지금 저장": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save Now"
+          }
+        }
+      }
+    },
+    "지금 즉시 64MB 펌웨어 생성": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create 64 MB Firmware Now"
+          }
+        }
+      }
+    },
+    "지금의 Windows 디스크가 스냅샷 시점 상태로 바뀝니다. 스냅샷 이후에 저장한 파일과 설치한 프로그램은 사라집니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Windows disk will go back to how it was at the snapshot. Files saved and programs installed after the snapshot will be lost."
+          }
+        }
+      }
+    },
+    "진단": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diagnostics"
+          }
+        }
+      }
+    },
+    "찾을 수 없음 (Homebrew 또는 번들 경로 확인 필요)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not found (check Homebrew or the bundled path)"
+          }
+        }
+      }
+    },
+    "충돌 감지됨: 포트 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conflict on port %@"
+          }
+        }
+      }
+    },
+    "취소": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        }
+      }
+    },
+    "클립보드 공유": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clipboard Sharing"
+          }
+        }
+      }
+    },
+    "클립보드에 복사됨!": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied to Clipboard"
+          }
+        }
+      }
+    },
+    "포트 포워딩 포트가 이미 다른 프로세스에서 사용 중입니다. 대체 포트로 자동 변경할 수 있습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A forwarded port is already in use by another process. It can be switched to a free port automatically."
+          }
+        }
+      }
+    },
+    "프로세서": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Processor"
+          }
+        }
+      }
+    },
+    "필터": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter"
+          }
+        }
+      }
+    },
+    "하드웨어 (CPU · RAM · 해상도)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hardware (CPU · RAM · Resolution)"
+          }
+        }
+      }
+    },
+    "하드웨어 리소스 설정 (CPU · RAM · 오디오)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hardware Settings (CPU · RAM · Audio)"
+          }
+        }
+      }
+    },
+    "하드웨어 및 해상도 할당": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hardware & Resolution"
+          }
+        }
+      }
+    },
+    "하드웨어 설정...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hardware Settings..."
+          }
+        }
+      }
+    },
+    "할당 한도: %lld MB": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allocated: %lld MB"
+          }
+        }
+      }
+    },
+    "할당: %lld 코어 (HVF 가속)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allocated: %lld cores (HVF accelerated)"
+          }
+        }
+      }
+    },
+    "할당: %lldMB / 안전 상한: %lldMB (호스트 전체: %lldMB)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allocated: %lld MB / safe limit: %lld MB (Mac total: %lld MB)"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "new",
+            "value": "할당: %1$lldMB / 안전 상한: %2$lldMB (호스트 전체: %3$lldMB)"
+          }
+        }
+      }
+    },
+    "해상도": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resolution"
+          }
+        }
+      }
+    },
+    "해제": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove"
+          }
+        }
+      }
+    },
+    "현재 Mac 사양(%lld코어 · %lldGB RAM)에 맞춰 최적의 설정이 자동 선택되었습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings were chosen automatically for this Mac (%lld cores · %lld GB RAM)."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "new",
+            "value": "현재 Mac 사양(%1$lld코어 · %2$lldGB RAM)에 맞춰 최적의 설정이 자동 선택되었습니다."
+          }
+        }
+      }
+    },
+    "현재 여유 공간: 약 %lld GB (최소 15GB 권장)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Free space: about %lld GB (at least 15 GB recommended)"
+          }
+        }
+      }
+    },
+    "확인": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        }
+      }
+    },
+    "확인 중...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking..."
+          }
+        }
+      }
+    },
+    "📂 Mac ↔ Windows 공유 폴더 열기": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "📂 Open Mac ↔ Windows Shared Folder"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}
