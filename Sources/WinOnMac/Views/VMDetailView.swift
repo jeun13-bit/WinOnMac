@@ -75,6 +75,7 @@ struct VMDetailView: View {
                     specStrip
                     
                     if isOSInstalled {
+                        FileTransferList(bridge: backend.guestBridge)
                         quickActionsSection
                         snapshotSection
                     } else {
@@ -93,6 +94,15 @@ struct VMDetailView: View {
             statusBar
         }
         .background(ObsidianTheme.bgCanvas)
+        .dropDestination(for: URL.self) { dropped, _ in
+            let urls = dropped.filter(\.isFileURL)
+            guard isRunning, !urls.isEmpty else {
+                localStatusMessage = "Windows가 켜져 있을 때 파일을 끌어다 놓으면 Windows 바탕화면으로 보냅니다."
+                return false
+            }
+            backend.guestBridge.sendFilesToWindows(urls)
+            return true
+        }
         .navigationTitle(vm.name)
         .navigationSubtitle(statusText)
         .toolbar {
@@ -406,6 +416,25 @@ struct VMDetailView: View {
                         localStatusMessage = "Mac Finder와 Windows 탐색기에서 공유 폴더를 열었습니다."
                     } else {
                         localStatusMessage = "Mac Finder에서 Windows 공유 폴더를 열었습니다."
+                    }
+                }
+                
+                ActionTile(
+                    icon: "arrow.up.doc.fill",
+                    tint: .green,
+                    title: "Windows로 파일 보내기",
+                    subtitle: isRunning ? "Windows 바탕화면에 저장합니다 · 이 창에 끌어다 놓아도 됩니다 · 용량 제한 없음" : "Windows가 켜져 있을 때 사용할 수 있습니다",
+                    isEnabled: isRunning
+                ) {
+                    let panel = NSOpenPanel()
+                    panel.allowsMultipleSelection = true
+                    panel.canChooseDirectories = false
+                    panel.prompt = "Windows로 보내기"
+                    // begin (not runModal) keeps the app's timers and the guest bridge running while the panel is open
+                    panel.begin { response in
+                        if response == .OK, !panel.urls.isEmpty {
+                            backend.guestBridge.sendFilesToWindows(panel.urls)
+                        }
                     }
                 }
                 
@@ -830,6 +859,108 @@ struct VMDetailView: View {
         panel.allowedContentTypes = [UTType(filenameExtension: "iso") ?? .data]
         if panel.runModal() == .OK, let url = panel.url {
             completion(url.path)
+        }
+    }
+}
+
+/// Files on their way to the Windows desktop. Observes the bridge directly so progress updates redraw.
+struct FileTransferList: View {
+    @ObservedObject var bridge: GuestBridgeServer
+    
+    var body: some View {
+        if !bridge.transfers.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    SectionHeader(title: "Windows로 보내는 파일")
+                    Spacer()
+                    if bridge.transfers.contains(where: { $0.state != .waiting && $0.state != .sending }) {
+                        Button("완료 항목 지우기") { bridge.clearFinishedTransfers() }
+                            .buttonStyle(.link)
+                            .font(.system(size: 11.5))
+                    }
+                }
+                VStack(spacing: 8) {
+                    ForEach(bridge.transfers) { t in
+                        row(t)
+                    }
+                    if let hint = waitingHint {
+                        Divider()
+                        Label(hint, systemImage: "info.circle")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.04)))
+            }
+        }
+    }
+    
+    private func row(_ t: FileTransfer) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon(t.state))
+                .foregroundStyle(color(t.state))
+                .frame(width: 18)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(t.name).font(.system(size: 12.5, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                if t.state == .sending && t.size > 0 {
+                    ProgressView(value: Double(t.sent), total: Double(t.size))
+                        .controlSize(.small)
+                }
+            }
+            Spacer(minLength: 8)
+            Text(detail(t))
+                .font(.system(size: 11.5).monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
+    }
+    
+    /// Why waiting files are not moving, with the one step that unblocks them.
+    private var waitingHint: String? {
+        guard bridge.transfers.contains(where: { $0.state == .waiting }) else { return nil }
+        switch bridge.helperState {
+        case .ready: return nil
+        case .needsUpdate:
+            return "Windows 도우미가 예전 버전이라 파일을 받지 못합니다. Windows의 MAC SHARED 드라이브에서 1_Click_Install_Network_And_Display.bat을 한 번 실행해 주세요. 업데이트되면 바로 전송이 시작됩니다."
+        case .notConnected:
+            return "Windows 도우미가 연결되지 않았습니다. Windows가 다 켜지면 자동으로 전송됩니다. 계속 이 상태라면 MAC SHARED 드라이브의 1_Click_Install_Network_And_Display.bat을 실행해 주세요."
+        }
+    }
+    
+    private func detail(_ t: FileTransfer) -> String {
+        let total = ByteCountFormatter.string(fromByteCount: t.size, countStyle: .file)
+        switch t.state {
+        case .waiting:
+            switch bridge.helperState {
+            case .needsUpdate: return "도우미 업데이트 필요 · \(total)"
+            case .notConnected: return "도우미 연결 대기 · \(total)"
+            case .ready: return "대기 중 · \(total)"
+            }
+        case .sending:
+            let sent = ByteCountFormatter.string(fromByteCount: t.sent, countStyle: .file)
+            return t.sent >= t.size && t.size > 0 ? "저장 중..." : "\(sent) / \(total)"
+        case .done: return "바탕화면에 저장됨"
+        case .failed(let why): return why
+        }
+    }
+    
+    private func icon(_ s: FileTransfer.State) -> String {
+        switch s {
+        case .waiting: return "clock"
+        case .sending: return "arrow.up.circle"
+        case .done: return "checkmark.circle.fill"
+        case .failed: return "exclamationmark.triangle.fill"
+        }
+    }
+    
+    private func color(_ s: FileTransfer.State) -> Color {
+        switch s {
+        case .waiting: return .secondary
+        case .sending: return .blue
+        case .done: return .green
+        case .failed: return .orange
         }
     }
 }

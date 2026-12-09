@@ -310,6 +310,124 @@ static BOOL winOnMac_windowShouldClose(id self, SEL _cmd, id sender) {
     }
 }
 
+// MARK: - Mac shortcuts: Command acts as Control inside the Windows window
+
+// Device-dependent modifier bits (IOLLEvent.h)
+#define WOM_DEVICE_LCTL 0x00000001
+#define WOM_DEVICE_LCMD 0x00000008
+#define WOM_DEVICE_RCMD 0x00000010
+
+static IMP winOnMac_originalSendEvent = NULL;
+// Set while a Command press was reported to the guest as Control, so its release is translated too
+// even if the guest window lost key status in between (otherwise Control would stay held in Windows)
+static BOOL winOnMac_commandRemapped = NO;
+
+static BOOL winOnMac_isGuestWindowKey(void) {
+    NSWindow *w = [NSApp keyWindow];
+    return w && [NSStringFromClass([w.contentView class]) containsString:@"QemuCocoaView"];
+}
+
+// QEMU keeps Command combos for its own menus unless the mouse is grabbed, so Cmd+C / Cmd+V never reach
+// Windows. Rewrite Command into Control before QEMU sees the event: Cmd+C becomes Ctrl+C, and the
+// Command key itself is reported as the Control key so presses and releases stay balanced.
+static NSEvent *winOnMac_remapCommandToControl(NSEvent *event) {
+    NSEventType type = event.type;
+    if (type != NSEventTypeKeyDown && type != NSEventTypeKeyUp && type != NSEventTypeFlagsChanged) return event;
+    BOOL isCommandKey = (type == NSEventTypeFlagsChanged) && (event.keyCode == 55 || event.keyCode == 54);
+    BOOL pendingRelease = isCommandKey && winOnMac_commandRemapped && !(event.modifierFlags & NSEventModifierFlagCommand);
+    if (!winOnMac_isGuestWindowKey() && !pendingRelease) return event;
+    if (!(event.modifierFlags & NSEventModifierFlagCommand) && !isCommandKey) return event;
+    
+    CGEventRef cg = CGEventCreateCopy(event.CGEvent);
+    if (!cg) return event;
+    CGEventFlags flags = CGEventGetFlags(cg);
+    if (flags & kCGEventFlagMaskCommand) {
+        flags &= ~(kCGEventFlagMaskCommand | WOM_DEVICE_LCMD | WOM_DEVICE_RCMD);
+        flags |= kCGEventFlagMaskControl | WOM_DEVICE_LCTL;
+    }
+    CGEventSetFlags(cg, flags);
+    if (isCommandKey) {
+        winOnMac_commandRemapped = (event.modifierFlags & NSEventModifierFlagCommand) != 0;
+        // kVK_Command (55) / kVK_RightCommand (54) -> kVK_Control (59) / kVK_RightControl (62)
+        CGEventSetIntegerValueField(cg, kCGKeyboardEventKeycode, event.keyCode == 54 ? 62 : 59);
+    }
+    NSEvent *mapped = [NSEvent eventWithCGEvent:cg];
+    CFRelease(cg);
+    return mapped ?: event;
+}
+
+static void winOnMac_sendEvent(id self, SEL _cmd, NSEvent *event) {
+    if (!winOnMac_originalSendEvent) return;
+    ((void (*)(id, SEL, NSEvent *))winOnMac_originalSendEvent)(self, _cmd, winOnMac_remapCommandToControl(event));
+}
+
+- (void)installCommandAsControl {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        Class appCls = [NSApp class];
+        Method m = class_getInstanceMethod(appCls, @selector(sendEvent:));
+        if (!m) return;
+        // Add an override on QEMU's own class if it only inherits sendEvent:, so NSApplication stays untouched
+        if (class_addMethod(appCls, @selector(sendEvent:), (IMP)winOnMac_sendEvent, method_getTypeEncoding(m))) {
+            winOnMac_originalSendEvent = method_getImplementation(m);
+        } else {
+            winOnMac_originalSendEvent = method_setImplementation(m, (IMP)winOnMac_sendEvent);
+        }
+    });
+}
+
+// MARK: - Drop files on the Windows window to save them on the Windows desktop
+
+static NSArray<NSString *> *winOnMac_filePaths(id<NSDraggingInfo> info) {
+    NSArray<NSURL *> *urls = [[info draggingPasteboard] readObjectsForClasses:@[[NSURL class]]
+                                                                     options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+    NSMutableArray<NSString *> *paths = [NSMutableArray array];
+    for (NSURL *u in urls) {
+        if (u.path) [paths addObject:u.path];
+    }
+    return paths;
+}
+
+static NSDragOperation winOnMac_draggingEntered(id self, SEL _cmd, id<NSDraggingInfo> info) {
+    return winOnMac_filePaths(info).count > 0 ? NSDragOperationCopy : NSDragOperationNone;
+}
+
+static NSDragOperation winOnMac_draggingUpdated(id self, SEL _cmd, id<NSDraggingInfo> info) {
+    return winOnMac_draggingEntered(self, _cmd, info);
+}
+
+static BOOL winOnMac_prepareForDrag(id self, SEL _cmd, id<NSDraggingInfo> info) {
+    return YES;
+}
+
+static BOOL winOnMac_performDrag(id self, SEL _cmd, id<NSDraggingInfo> info) {
+    NSArray<NSString *> *paths = winOnMac_filePaths(info);
+    if (paths.count == 0) return NO;
+    // The manager app owns the transfer queue and the guest agent connection
+    [[NSDistributedNotificationCenter defaultCenter]
+        postNotificationName:@"com.jjshim.WinOnMac.GuestAction"
+                      object:nil
+                    userInfo:@{@"action": @"SEND_FILES", @"paths": paths,
+                               @"token": [NSString stringWithUTF8String:getenv("WINONMAC_DROP_TOKEN") ?: ""]}
+          deliverImmediately:YES];
+    return YES;
+}
+
+- (void)installFileDropTarget {
+    NSWindow *win = [self qemuMainWindow];
+    NSView *view = win.contentView;
+    if (!view || ![NSStringFromClass([view class]) containsString:@"QemuCocoaView"]) return;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        Class cls = [view class];
+        class_addMethod(cls, @selector(draggingEntered:), (IMP)winOnMac_draggingEntered, "Q@:@");
+        class_addMethod(cls, @selector(draggingUpdated:), (IMP)winOnMac_draggingUpdated, "Q@:@");
+        class_addMethod(cls, @selector(prepareForDragOperation:), (IMP)winOnMac_prepareForDrag, "B@:@");
+        class_addMethod(cls, @selector(performDragOperation:), (IMP)winOnMac_performDrag, "B@:@");
+    });
+    [view registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
+}
+
 // MARK: - Hide the QEMU brand (window title, app menu, Dock icon)
 
 static IMP winOnMac_originalSetTitle = NULL;
@@ -390,6 +508,7 @@ static void winOnMac_setTitle(id self, SEL _cmd, NSString *title) {
     [NSApp setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua]];
     [self applyBranding];
     [self suppressQemuQuitConfirmationDialog];
+    [self installCommandAsControl];
     
     [[NSDistributedNotificationCenter defaultCenter]
         addObserver:self
@@ -404,6 +523,7 @@ static void winOnMac_setTitle(id self, SEL _cmd, NSString *title) {
                      queue:[NSOperationQueue mainQueue]
                 usingBlock:^(NSNotification * _Nonnull note) {
         [self attachTitlebarControlsIfNeeded];
+        [self installFileDropTarget];
     }];
     
     [[NSNotificationCenter defaultCenter]
@@ -426,6 +546,7 @@ static void winOnMac_setTitle(id self, SEL _cmd, NSString *title) {
         [self suppressQemuQuitConfirmationDialog];
         [self ensureZoomAndInterpolation];
         [self attachTitlebarControlsIfNeeded];
+        [self installFileDropTarget];
     });
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [self ensureZoomAndInterpolation];

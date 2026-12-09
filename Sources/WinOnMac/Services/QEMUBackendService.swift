@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import AppKit
 
 @MainActor
@@ -20,6 +21,11 @@ class QEMUBackendService: ObservableObject {
     let baseStorageDir: URL
     let diagnostics: DiagnosticsService
     var guestBridge: GuestBridgeServer!
+    private var bridgeChanges: AnyCancellable?
+    /// VMs whose disk files are being snapshotted, restored or compacted; starting them must wait
+    @Published private(set) var busyDisks: Set<UUID> = []
+    /// Bumped on every start so a boot cancelled by stop can't continue after a newer start
+    private var bootGeneration: [UUID: Int] = [:]
     
     private var commandWatcherTimer: Timer?
     private var cachedReattachedPIDs: [UUID: Int32] = [:]
@@ -33,6 +39,8 @@ class QEMUBackendService: ObservableObject {
         let diag = DiagnosticsService(baseDir: base)
         self.diagnostics = diag
         self.guestBridge = GuestBridgeServer(backend: self)
+        // Views observe the backend; pass the bridge's status changes through so the status bar redraws
+        bridgeChanges = guestBridge.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         diag.bind(backend: self)
         checkEnvironment()
@@ -394,7 +402,8 @@ class QEMUBackendService: ObservableObject {
         let batPath = (folderPath as NSString).appendingPathComponent("1_Click_Install_Network_And_Display.bat")
         try setupBat.replacingOccurrences(of: "\n", with: "\r\n").write(toFile: batPath, atomically: true, encoding: .utf8)
         
-        let turboPs1 = GuestBridgeServer.turboOptimizerGUIScript
+        // BOM: PowerShell 5 reads BOM-less scripts as ANSI and would garble the Korean text
+        let turboPs1 = "\u{FEFF}" + GuestBridgeServer.turboOptimizerGUIScript
         let ps1Path = (folderPath as NSString).appendingPathComponent("WinOnMac_Turbo_Optimizer.ps1")
         try turboPs1.replacingOccurrences(of: "\n", with: "\r\n").write(toFile: ps1Path, atomically: true, encoding: .utf8)
         
@@ -461,6 +470,52 @@ class QEMUBackendService: ObservableObject {
     }
     
     // MARK: - Build Universal Optimized QEMU Command Line
+    
+    /// QEMU's virtual FAT drive has a fixed size: measured with qemu-img 11.1, about 503 MiB of
+    /// data fits, and every file and folder takes at least one 16 KiB cluster. Past that QEMU refuses
+    /// to start at all, so we keep a small margin.
+    nonisolated static let sharedFolderLimitMB = 500
+    
+    /// Space the folder would take on the virtual FAT drive, in MiB. Stops counting once over `limitMB`.
+    nonisolated static func sharedFolderUsageMB(path: String, limitMB: Int = sharedFolderLimitMB) -> Int {
+        let cluster: Int64 = 16 * 1024
+        let limitBytes = Int64(limitMB) * 1024 * 1024
+        let keys: [URLResourceKey] = [.fileSizeKey, .isDirectoryKey, .isSymbolicLinkKey]
+        var total: Int64 = 0
+        var pending = [URL(fileURLWithPath: path)]
+        var visited = Set<String>()
+        // vvfat follows symlinks, so linked folders and files count at their real size
+        while let dir = pending.popLast() {
+            let real = dir.resolvingSymlinksInPath().path
+            guard visited.insert(real).inserted,
+                  let walker = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: keys) else { continue }
+            for case let url as URL in walker {
+                var values = try? url.resourceValues(forKeys: Set(keys))
+                if values?.isSymbolicLink == true {
+                    let target = url.resolvingSymlinksInPath()
+                    values = try? target.resourceValues(forKeys: Set(keys))
+                    if values?.isDirectory == true { pending.append(target); total += cluster; continue }
+                }
+                let size = values?.isDirectory == true ? 0 : Int64(values?.fileSize ?? 0)
+                total += max(cluster, (size + cluster - 1) / cluster * cluster)
+                // Stop early, but report "over" rather than a truncated number that would pass the check
+                if total > limitBytes { return limitMB + 1 }
+            }
+        }
+        return Int((total + 1024 * 1024 - 1) / (1024 * 1024))
+    }
+    
+    /// When the shared folder is too big for the virtual drive, QEMU won't boot at all. Boot without
+    /// the drive instead and tell the user why it is missing.
+    private func shareFitsOrReport(_ path: String, config: VMConfig) -> Bool {
+        let usageMB = Self.sharedFolderUsageMB(path: path)
+        guard usageMB > Self.sharedFolderLimitMB else { return true }
+        let msg = "공유 폴더에 파일이 너무 많아(약 \(usageMB)MB, 최대 \(Self.sharedFolderLimitMB)MB) 이번에는 MAC SHARED 드라이브 없이 Windows를 켭니다. 큰 파일을 폴더 밖으로 옮기면 다음 부팅부터 다시 보입니다."
+        guestBridge.lastGuestStatusMessage = msg
+        appendLog(for: config.id, msg)
+        diagnostics.record(vm: config, component: "Shared Folder", severity: .warning, message: msg)
+        return false
+    }
     
     func buildQemuArguments(for config: VMConfig) -> [String] {
         var args: [String] = []
@@ -560,7 +615,8 @@ class QEMUBackendService: ObservableObject {
             for rule in config.portForwards {
                 netdevStr += ",hostfwd=\(rule.protocol)::\(rule.hostPort)-:\(rule.guestPort)"
             }
-            if let firstShare = config.sharedFolders.first, FileManager.default.fileExists(atPath: firstShare.hostPath) {
+            if let firstShare = config.sharedFolders.first, FileManager.default.fileExists(atPath: firstShare.hostPath),
+               shareFitsOrReport(firstShare.hostPath, config: config) {
                 let rwFlag = firstShare.readOnly ? "ro" : "rw"
                 args += [
                     "-drive", "file=fat:\(rwFlag):\(firstShare.hostPath),format=raw,if=none,id=share0,file.label=MAC SHARED",
@@ -590,7 +646,12 @@ class QEMUBackendService: ObservableObject {
     // MARK: - Start / Stop / Pause / Resume VM
     
     func startVM(_ config: VMConfig) {
-        guard vmStatuses[config.id] != .starting else { return }
+        // Only from a fully stopped VM: startup kills leftover QEMU processes for this disk
+        guard isVMOff(config), !shuttingDownVMs.contains(config.id) else { return }
+        guard !busyDisks.contains(config.id) else {
+            guestBridge.lastGuestStatusMessage = "스냅샷·복원·디스크 정리가 끝난 뒤에 Windows를 켤 수 있습니다."
+            return
+        }
         checkEnvironment()
         configuredMemoryByVM[config.id] = config.memoryMB
         
@@ -615,16 +676,20 @@ class QEMUBackendService: ObservableObject {
         }
         
         vmStatuses[config.id] = .starting
+        let generation = (bootGeneration[config.id] ?? 0) + 1
+        bootGeneration[config.id] = generation
         appendLog(for: config.id, "=== [\(config.name)] 가상머신 부팅 준비 중 ===")
         
         // Everything slow (process cleanup, TPM wait, driver download, wrapper build) runs off the
         // main thread so the window stays responsive while Windows is being prepared.
-        Task { await bootVM(config, qemuExec: qemuExec) }
+        Task { await bootVM(config, qemuExec: qemuExec, generation: generation) }
     }
     
     /// True while a start is still wanted; stopVM flips the status to cancel a boot in progress.
-    private func isStillStarting(_ config: VMConfig) -> Bool {
-        if vmStatuses[config.id] == .starting { return true }
+    private func isStillStarting(_ config: VMConfig, generation: Int) -> Bool {
+        if vmStatuses[config.id] == .starting && bootGeneration[config.id] == generation { return true }
+        // A newer start owns the TPM now; only clean up when this boot was simply cancelled
+        guard bootGeneration[config.id] == generation else { return false }
         if let tpm = tpmProcesses.removeValue(forKey: config.id), tpm.isRunning {
             tpm.terminate()
         }
@@ -632,12 +697,12 @@ class QEMUBackendService: ObservableObject {
         return false
     }
     
-    private func bootVM(_ config: VMConfig, qemuExec: String) async {
+    private func bootVM(_ config: VMConfig, qemuExec: String, generation: Int) async {
         let diskPath = config.diskImagePath
         await Task.detached {
             Self.killOrphanedQemu(diskPath: diskPath)
         }.value
-        guard isStillStarting(config) else { return }
+        guard isStillStarting(config, generation: generation) else { return }
         
         do {
             try provisionVMFiles(for: config)
@@ -692,7 +757,7 @@ class QEMUBackendService: ObservableObject {
             } catch {
                 appendLog(for: config.id, "경고: swtpm 실행 실패 (\(error.localizedDescription))")
             }
-            guard isStillStarting(config) else { return }
+            guard isStillStarting(config, generation: generation) else { return }
         }
         
         if config.virtioIsoPath == nil || !FileManager.default.fileExists(atPath: config.virtioIsoPath ?? "") {
@@ -707,7 +772,7 @@ class QEMUBackendService: ObservableObject {
                     )
                 }.value
                 appendLog(for: config.id, ok ? "VirtIO 드라이버 ISO 다운로드 완료" : "경고: VirtIO 드라이버 ISO 다운로드 실패 (드라이버 없이 부팅합니다)")
-                guard isStillStarting(config) else { return }
+                guard isStillStarting(config, generation: generation) else { return }
             }
         }
         
@@ -722,7 +787,7 @@ class QEMUBackendService: ObservableObject {
         if hostExec != qemuExec, let dataDir = Self.qemuDataDir(for: qemuExec) {
             args = ["-L", dataDir] + args
         }
-        guard isStillStarting(config) else { return }
+        guard isStillStarting(config, generation: generation) else { return }
         
         let qemuProc = Process()
         qemuProc.executableURL = URL(fileURLWithPath: hostExec)
@@ -736,6 +801,7 @@ class QEMUBackendService: ObservableObject {
         ]
         if let dylibPath = candidateDylibPaths.compactMap({ $0 }).first(where: { FileManager.default.fileExists(atPath: $0) }) {
             env["DYLD_INSERT_LIBRARIES"] = dylibPath
+            env["WINONMAC_DROP_TOKEN"] = GuestBridgeServer.dropToken
         }
         let dims = config.displayDimensions
         env["WINONMAC_TARGET_WIDTH"] = "\(dims.width)"
@@ -807,6 +873,9 @@ class QEMUBackendService: ObservableObject {
             appendLog(for: config.id, "가상머신 실행 시작 (PID: \(qemuProc.processIdentifier))")
         } catch {
             vmStatuses[config.id] = .error
+            if let tpm = tpmProcesses.removeValue(forKey: config.id), tpm.isRunning {
+                tpm.terminate()
+            }
             appendLog(for: config.id, "QEMU 실행 실패: \(error.localizedDescription)")
             diagnostics.record(vm: config, component: "QEMU", severity: .critical, message: "QEMU 시작 실패", rawDetail: error.localizedDescription)
         }
@@ -1052,6 +1121,7 @@ class QEMUBackendService: ObservableObject {
         for dir in vmDirs {
             guard let vmID = UUID(uuidString: dir.lastPathComponent) else { continue }
             if let proc = runningProcesses[vmID], proc.isRunning { continue }
+            if vmStatuses[vmID] == .starting { continue }
             
             let qmpSock = "/tmp/winonmac-\(vmID.uuidString.prefix(8))-qmp.sock"
             guard fm.fileExists(atPath: qmpSock) else {
@@ -1117,7 +1187,7 @@ class QEMUBackendService: ObservableObject {
     }
     
     func compactVirtualDisk(for config: VMConfig, completion: @escaping @MainActor @Sendable (String) -> Void) {
-        guard runningProcesses[config.id] == nil else {
+        guard isVMOff(config), runningProcesses[config.id] == nil, !busyDisks.contains(config.id) else {
             completion("가상머신이 꺼져 있을 때만 디스크 압축 최적화를 실행할 수 있습니다.")
             return
         }
@@ -1127,6 +1197,11 @@ class QEMUBackendService: ObservableObject {
         }
         let diskPath = config.diskImagePath
         let tempPath = diskPath + ".compact.qcow2"
+        busyDisks.insert(config.id)
+        let finish: @MainActor @Sendable (String) -> Void = { [weak self] message in
+            self?.busyDisks.remove(config.id)
+            completion(message)
+        }
         Task.detached {
             let beforeBytes = (try? FileManager.default.attributesOfItem(atPath: diskPath)[.size] as? Int64) ?? 0
             let proc = Process()
@@ -1151,18 +1226,18 @@ class QEMUBackendService: ObservableObject {
                     let bGB = Double(beforeBytes) / (1024*1024*1024)
                     let aGB = Double(afterBytes) / (1024*1024*1024)
                     await MainActor.run {
-                        completion(String(format: "디스크 다이어트 완료! (%.1f GB → %.1f GB)", bGB, aGB))
+                        finish(String(format: "디스크 다이어트 완료! (%.1f GB → %.1f GB)", bGB, aGB))
                     }
                 } else {
                     try? FileManager.default.removeItem(atPath: tempPath)
                     await MainActor.run {
-                        completion("디스크 압축 중 오류가 발생했습니다.")
+                        finish("디스크 압축 중 오류가 발생했습니다.")
                     }
                 }
             } catch {
                 let errDesc = error.localizedDescription
                 await MainActor.run {
-                    completion("오류: \(errDesc)")
+                    finish("오류: \(errDesc)")
                 }
             }
         }
@@ -1222,7 +1297,7 @@ class QEMUBackendService: ObservableObject {
     }
     
     func createAPFSSnapshot(for config: VMConfig, completion: @escaping @MainActor @Sendable (String) -> Void) {
-        guard isVMOff(config) else {
+        guard isVMOff(config), !busyDisks.contains(config.id) else {
             completion("스냅샷은 Windows를 종료한 뒤에 저장할 수 있습니다. 켜진 상태에서는 디스크 내용이 완전히 기록되지 않아 복원 시 문제가 생길 수 있습니다.")
             return
         }
@@ -1231,6 +1306,11 @@ class QEMUBackendService: ObservableObject {
         let srcNvram = config.nvramPath
         let dstNvram = (config.vmDirectoryPath as NSString).appendingPathComponent("nvram.snapshot.fd")
         let service = self
+        busyDisks.insert(config.id)
+        let finish: @MainActor @Sendable (String) -> Void = { [weak self] message in
+            self?.busyDisks.remove(config.id)
+            completion(message)
+        }
         
         Task.detached(priority: .userInitiated) {
             var failure: String?
@@ -1238,6 +1318,9 @@ class QEMUBackendService: ObservableObject {
                 try Self.cloneAndSwap(from: srcDisk, to: dstDisk)
                 if FileManager.default.fileExists(atPath: srcNvram) {
                     try Self.cloneAndSwap(from: srcNvram, to: dstNvram)
+                } else {
+                    // Never pair this disk snapshot with firmware settings from an older one
+                    try? FileManager.default.removeItem(atPath: dstNvram)
                 }
             } catch {
                 failure = error.localizedDescription
@@ -1247,7 +1330,7 @@ class QEMUBackendService: ObservableObject {
                 let msg = failureMessage.map { "스냅샷 저장 실패: \($0)" } ?? "스냅샷을 저장했습니다. 언제든 이 시점으로 되돌릴 수 있습니다."
                 service.guestBridge.lastGuestStatusMessage = msg
                 service.diagnostics.record(vm: config, component: "Snapshot", severity: failureMessage == nil ? .info : .error, message: msg)
-                completion(msg)
+                finish(msg)
             }
         }
     }
@@ -1262,28 +1345,37 @@ class QEMUBackendService: ObservableObject {
             completion("저장된 스냅샷이 없습니다. 먼저 [지금 저장]을 눌러 주세요.")
             return
         }
-        guard isVMOff(config) else {
-            completion("복원은 Windows를 종료한 뒤에 할 수 있습니다.")
+        guard isVMOff(config), !busyDisks.contains(config.id) else {
+            completion("복원은 Windows를 종료한 뒤에 할 수 있습니다. 다른 디스크 작업이 진행 중이면 끝난 뒤 다시 시도해 주세요.")
             return
         }
         let service = self
+        busyDisks.insert(config.id)
+        let finish: @MainActor @Sendable (String) -> Void = { [weak self] message in
+            self?.busyDisks.remove(config.id)
+            completion(message)
+        }
         
         Task.detached(priority: .userInitiated) {
             var failure: String?
+            var diskReplaced = false
             do {
                 try Self.cloneAndSwap(from: srcSnap, to: dstDisk)
+                diskReplaced = true
                 if FileManager.default.fileExists(atPath: srcNvramSnap) {
                     try Self.cloneAndSwap(from: srcNvramSnap, to: dstNvram)
                 }
             } catch {
-                failure = error.localizedDescription
+                failure = diskReplaced
+                    ? "디스크는 복원했지만 펌웨어 설정(NVRAM) 복원에 실패했습니다: \(error.localizedDescription)"
+                    : "현재 디스크는 그대로입니다. \(error.localizedDescription)"
             }
             let failureMessage = failure
             await MainActor.run {
-                let msg = failureMessage.map { "복원 실패 (현재 디스크는 그대로입니다): \($0)" } ?? "스냅샷 시점으로 Windows 디스크를 복원했습니다."
+                let msg = failureMessage.map { "복원 실패: \($0)" } ?? "스냅샷 시점으로 Windows 디스크를 복원했습니다."
                 service.guestBridge.lastGuestStatusMessage = msg
                 service.diagnostics.record(vm: config, component: "Snapshot", severity: failureMessage == nil ? .info : .error, message: msg)
-                completion(msg)
+                finish(msg)
             }
         }
     }

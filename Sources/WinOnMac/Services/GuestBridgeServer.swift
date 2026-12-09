@@ -1,12 +1,48 @@
 import Foundation
 import AppKit
 
+/// A file the user sent to Windows. The guest agent downloads it from /file/<token>.
+struct FileTransfer: Identifiable, Equatable {
+    enum State: Equatable { case waiting, sending, done, failed(String) }
+    let id: String
+    let name: String
+    let size: Int64
+    var sent: Int64 = 0
+    var state: State = .waiting
+    var handedOutAt: Date?
+}
+
+/// Files offered to the guest, readable from the socket threads without hopping to the main actor.
+final class ServedFiles: @unchecked Sendable {
+    static let shared = ServedFiles()
+    private let lock = NSLock()
+    private var files: [String: (url: URL, size: Int64)] = [:]
+    
+    func add(_ token: String, url: URL, size: Int64) { lock.lock(); files[token] = (url, size); lock.unlock() }
+    func remove(_ token: String) { lock.lock(); files[token] = nil; lock.unlock() }
+    func get(_ token: String) -> (url: URL, size: Int64)? { lock.lock(); defer { lock.unlock() }; return files[token] }
+}
+
 @MainActor
 final class GuestBridgeServer: ObservableObject {
     static let port: UInt16 = 18991
     
     @Published var isAgentConnected: Bool = false
     @Published var lastGuestStatusMessage: String = ""
+    @Published var transfers: [FileTransfer] = []
+    
+    /// What the Windows helper can do right now, so waiting files can say why they are waiting.
+    enum HelperState: Equatable { case notConnected, needsUpdate, ready }
+    @Published private(set) var helperState: HelperState = .notConnected
+    
+    /// Bumped whenever the agent script gains a command. Older agents ask for an update on their next poll;
+    /// agents from before versioning (no `v=`) never receive files, because they would drop the command.
+    nonisolated static let agentVersion = 3
+    /// Handed to our QEMU process at launch; file drops from its window carry it back. Any other
+    /// process on this Mac could post the same notification, so drops without it are ignored.
+    nonisolated static let dropToken = UUID().uuidString
+    private var connectedAgentVersion = 0
+    private var fileQueue: [String] = []
     
     private var serverFD: Int32 = -1
     private var pendingCommand: String = "NONE"
@@ -34,6 +70,7 @@ final class GuestBridgeServer: ObservableObject {
         clipboardTimer = Timer.scheduledTimer(withTimeInterval: 1.2, repeats: true) { _ in
             Task { @MainActor in
                 server.checkMacPasteboardChanges()
+                server.refreshHelperState()
             }
         }
     }
@@ -63,8 +100,16 @@ final class GuestBridgeServer: ObservableObject {
             queue: .main
         ) { [weak self] note in
             guard let action = note.userInfo?["action"] as? String else { return }
+            let paths = note.userInfo?["paths"] as? [String] ?? []
+            let token = note.userInfo?["token"] as? String
             Task { @MainActor in
-                self?.handleTitlebarGuestAction(action)
+                if action == "SEND_FILES" {
+                    guard token == Self.dropToken else { return }
+                    // Dropped on the Windows window itself
+                    self?.sendFilesToWindows(paths.map { URL(fileURLWithPath: $0) })
+                } else {
+                    self?.handleTitlebarGuestAction(action)
+                }
             }
         }
     }
@@ -167,17 +212,42 @@ final class GuestBridgeServer: ObservableObject {
     }
     
     nonisolated private func handleClientSocket(_ clientFD: Int32) {
+        // A guest that disconnects mid-download must not kill the app with SIGPIPE
+        var noSigPipe: Int32 = 1
+        setsockopt(clientFD, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
+        // A silent or stalled guest must not park a thread forever
+        var readTimeout = timeval(tv_sec: 5, tv_usec: 0)
+        setsockopt(clientFD, SOL_SOCKET, SO_RCVTIMEO, &readTimeout, socklen_t(MemoryLayout<timeval>.size))
+        var writeTimeout = timeval(tv_sec: 60, tv_usec: 0)
+        setsockopt(clientFD, SOL_SOCKET, SO_SNDTIMEO, &writeTimeout, socklen_t(MemoryLayout<timeval>.size))
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            var buf = [UInt8](repeating: 0, count: 4096)
-            let n = read(clientFD, &buf, buf.count - 1)
-            guard n > 0,
-                  let reqStr = String(bytes: buf[0..<n], encoding: .utf8),
+            // Read until the end of the headers: clipboard text from Windows travels in the URL
+            // and can be far larger than one read (up to 64 KB of text, base64 and percent-encoded)
+            var request = [UInt8]()
+            var chunk = [UInt8](repeating: 0, count: 16384)
+            let terminator: [UInt8] = [13, 10, 13, 10]
+            while request.count < 512 * 1024 {
+                let n = read(clientFD, &chunk, chunk.count)
+                if n <= 0 { break }
+                request.append(contentsOf: chunk[0..<n])
+                if request.firstRange(of: terminator) != nil { break }
+            }
+            guard !request.isEmpty,
+                  let reqStr = String(bytes: request, encoding: .utf8),
                   let firstLine = reqStr.components(separatedBy: "\r\n").first else {
                 close(clientFD)
                 return
             }
             let parts = firstLine.components(separatedBy: " ")
             let path = parts.count > 1 ? parts[1] : "/"
+            
+            if path.hasPrefix("/file/") {
+                // Large files: stream from this socket thread, never through the main actor
+                let token = String(path.dropFirst("/file/".count))
+                self?.serveFile(token: token, to: clientFD)
+                close(clientFD)
+                return
+            }
             
             Task { @MainActor in
                 let body = self?.routeHTTPRequest(path: path) ?? "OK"
@@ -199,6 +269,11 @@ final class GuestBridgeServer: ObservableObject {
         if path.hasPrefix("/poll") {
             lastPollTimestamp = Date()
             isAgentConnected = true
+            connectedAgentVersion = URLComponents(string: path)?.queryItems?.first(where: { $0.name == "v" })?.value.flatMap(Int.init) ?? 0
+            refreshHelperState()
+            if connectedAgentVersion > 0 && connectedAgentVersion < Self.agentVersion {
+                return "UPDATE_AGENT"
+            }
             if pendingCommand != "NONE" && Date().timeIntervalSince(pendingCommandQueuedAt) > 120 {
                 // Don't surprise the user with a stale click from minutes ago
                 pendingCommand = "NONE"
@@ -207,11 +282,32 @@ final class GuestBridgeServer: ObservableObject {
                 let cmd = pendingCommand
                 pendingCommand = "NONE"
                 return cmd
+            } else if connectedAgentVersion >= Self.agentVersion,
+                      let token = nextWaitingToken() {
+                updateTransfer(token) { $0.state = .sending; $0.handedOutAt = Date() }
+                return "SENDFILE \(token)"
             } else if hasPendingMacClipboardForGuest {
                 hasPendingMacClipboardForGuest = false
                 return "SYNC_MAC_CLIP"
             }
             return "NONE"
+        } else if path.hasPrefix("/file-name/") {
+            // Base64 so Korean and other non-ASCII names survive PowerShell 5's text decoding
+            let token = String(path.dropFirst("/file-name/".count))
+            guard let transfer = transfers.first(where: { $0.id == token }) else { return "" }
+            return Data(transfer.name.utf8).base64EncodedString()
+        } else if path.hasPrefix("/file-done/") {
+            let rest = String(path.dropFirst("/file-done/".count))
+            let token = rest.components(separatedBy: "?").first ?? rest
+            let ok = rest.contains("ok=1")
+            ServedFiles.shared.remove(token)
+            fileQueue.removeAll { $0 == token }
+            guard let transfer = transfers.first(where: { $0.id == token }) else { return "OK" }
+            updateTransfer(token) { $0.state = ok ? .done : .failed("Windows에서 저장하지 못했습니다") }
+            lastGuestStatusMessage = ok
+                ? "'\(transfer.name)'을(를) Windows 바탕화면에 저장했습니다."
+                : "'\(transfer.name)'을(를) Windows에 저장하지 못했습니다. Windows 바탕화면의 여유 공간을 확인해 주세요."
+            return "OK"
         } else if path.hasPrefix("/clip-mac") {
             return latestMacClipboard
         } else if path.hasPrefix("/clip-win?b64=") {
@@ -237,7 +333,8 @@ final class GuestBridgeServer: ObservableObject {
         } else if path.hasPrefix("/agent.ps1") {
             return Self.persistentGuestAgentScript
         } else if path.hasPrefix("/turbo.ps1") {
-            return Self.turboOptimizerGUIScript
+            // BOM: PowerShell 5 reads BOM-less scripts as ANSI and would garble the Korean text
+            return "\u{FEFF}" + Self.turboOptimizerGUIScript
         } else if path.hasPrefix("/mac?cmd=WINDOW_100") {
             backend?.exitFullscreenAndRestore100PercentWindow()
             return "OK"
@@ -253,6 +350,143 @@ final class GuestBridgeServer: ObservableObject {
         return "WinOnMac Bridge Active"
     }
     
+    // MARK: - Send Files to the Windows Desktop
+    
+    /// Queues files for the guest agent, which saves them to the Windows desktop. No size limit:
+    /// the file is streamed from disk, unlike the shared folder drive (about 500 MB).
+    func sendFilesToWindows(_ urls: [URL]) {
+        var skippedFolders: [String] = []
+        // Only real files on this Mac: drops can carry web links, and the notification can come from any process
+        let urls = urls.filter { $0.isFileURL && FileManager.default.fileExists(atPath: $0.path) }
+        guard !urls.isEmpty else { return }
+        for url in urls {
+            let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
+            if values?.isDirectory == true {
+                skippedFolders.append(url.lastPathComponent)
+                continue
+            }
+            let size = Int64(values?.fileSize ?? 0)
+            let token = UUID().uuidString
+            ServedFiles.shared.add(token, url: url, size: size)
+            transfers.append(FileTransfer(id: token, name: url.lastPathComponent, size: size))
+            fileQueue.append(token)
+        }
+        if !skippedFolders.isEmpty {
+            let queued = urls.count - skippedFolders.count
+            lastGuestStatusMessage = "폴더는 보낼 수 없어 뺐습니다(\(skippedFolders.joined(separator: ", "))). 압축(zip)해서 보내 주세요."
+                + (queued > 0 ? " 나머지 파일 \(queued)개는 보냅니다." : "")
+            return
+        }
+        let agentFresh = Date().timeIntervalSince(lastPollTimestamp) < 4.0
+        if agentFresh && connectedAgentVersion >= Self.agentVersion {
+            lastGuestStatusMessage = "Windows 바탕화면으로 보내는 중..."
+        } else if agentFresh {
+            lastGuestStatusMessage = "Windows 도우미가 예전 버전이라 파일을 받을 수 없습니다. Windows의 MAC SHARED 드라이브에서 1_Click_Install_Network_And_Display.bat을 한 번 다시 실행해 주세요. 업데이트되면 자동으로 보내집니다."
+        } else {
+            lastGuestStatusMessage = "Windows 도우미가 연결되지 않았습니다. Windows가 켜지고 도우미가 연결되면 자동으로 보내집니다."
+        }
+    }
+    
+    func refreshHelperState() {
+        requeueStalledTransfers()
+        let state: HelperState
+        if Date().timeIntervalSince(lastPollTimestamp) > 6 {
+            state = .notConnected
+        } else if connectedAgentVersion < Self.agentVersion {
+            state = .needsUpdate
+        } else {
+            state = .ready
+        }
+        if state != helperState { helperState = state }
+    }
+    
+    func clearFinishedTransfers() {
+        let finished = transfers.filter { $0.state == .done || { if case .failed = $0.state { return true }; return false }($0) }
+        for t in finished { ServedFiles.shared.remove(t.id) }
+        let ids = Set(finished.map(\.id))
+        fileQueue.removeAll { ids.contains($0) }
+        transfers.removeAll { ids.contains($0.id) }
+    }
+    
+    /// A file handed to the agent that it never started downloading (agent restarted, poll reply
+    /// lost) goes back in the queue instead of showing "sending" forever.
+    /// Pops queued tokens until one whose transfer is still waiting (finished or cleared ones are dropped)
+    private func nextWaitingToken() -> String? {
+        while !fileQueue.isEmpty {
+            let token = fileQueue.removeFirst()
+            if transfers.contains(where: { $0.id == token && $0.state == .waiting }) { return token }
+        }
+        return nil
+    }
+    
+    private func requeueStalledTransfers() {
+        for t in transfers where t.state == .sending && t.sent == 0 {
+            guard let handed = t.handedOutAt, Date().timeIntervalSince(handed) > 30 else { continue }
+            updateTransfer(t.id) { $0.state = .waiting; $0.handedOutAt = nil }
+            if !fileQueue.contains(t.id) { fileQueue.append(t.id) }
+        }
+    }
+    
+    private func updateTransfer(_ token: String, _ change: (inout FileTransfer) -> Void) {
+        guard let i = transfers.firstIndex(where: { $0.id == token }) else { return }
+        change(&transfers[i])
+    }
+    
+    nonisolated private func serveFile(token: String, to fd: Int32) {
+        guard let file = ServedFiles.shared.get(token) else {
+            _ = Self.writeAll(fd, Data("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8))
+            return
+        }
+        var lastReport = Date.distantPast
+        let ok = Self.streamFile(file.url, size: file.size, to: fd) { sent in
+            guard Date().timeIntervalSince(lastReport) > 0.25 || sent == file.size else { return }
+            lastReport = Date()
+            Task { @MainActor [weak self] in
+                self?.updateTransfer(token) { $0.sent = sent }
+            }
+        }
+        if !ok {
+            Task { @MainActor [weak self] in
+                self?.updateTransfer(token) { $0.state = .failed("전송이 중간에 끊겼습니다") }
+            }
+        }
+    }
+    
+    /// Writes an HTTP response with the file body in 1 MB chunks, so memory stays flat for any size.
+    nonisolated static func streamFile(_ url: URL, size: Int64, to fd: Int32, progress: (Int64) -> Void) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: url) else {
+            _ = writeAll(fd, Data("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8))
+            return false
+        }
+        defer { try? handle.close() }
+        let header = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: \(size)\r\nConnection: close\r\n\r\n"
+        guard writeAll(fd, Data(header.utf8)) else { return false }
+        var sent: Int64 = 0
+        while sent < size {
+            let chunk: Data? = autoreleasepool { try? handle.read(upToCount: 1 << 20) }
+            guard let chunk, !chunk.isEmpty else { break }
+            guard writeAll(fd, chunk) else { return false }
+            sent += Int64(chunk.count)
+            progress(sent)
+        }
+        return sent == size
+    }
+    
+    nonisolated static func writeAll(_ fd: Int32, _ data: Data) -> Bool {
+        data.withUnsafeBytes { raw -> Bool in
+            guard var p = raw.baseAddress else { return true }
+            var left = raw.count
+            while left > 0 {
+                let n = write(fd, p, left)
+                if n < 0 && errno == EINTR { continue }
+                if n <= 0 { return false }
+                p += n
+                left -= n
+            }
+            return true
+        }
+    }
+    
     // MARK: - PowerShell Payloads Served Over 10.0.2.2:18991
     
     static func bootstrapScript(immediateCommand: String) -> String {
@@ -261,10 +495,8 @@ final class GuestBridgeServer: ObservableObject {
         $agentPath = "$env:PUBLIC\\WinOnMac_GuestAgent.ps1"
         irm http://10.0.2.2:18991/agent.ps1 -OutFile $agentPath
         reg add "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" /v WinOnMacGuestAgent /t REG_SZ /d "powershell.exe -WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File `"$agentPath`"" /f | Out-Null
-        $running = Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object { $_.CommandLine -like "*WinOnMac_GuestAgent.ps1*" }
-        if (-not $running) {
-            Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$agentPath`""
-        }
+        # The new agent stops any older copies itself, so always start the freshly downloaded one
+        Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$agentPath`""
         $cmd = "\(immediateCommand)"
         if ($cmd -eq "RUN_OPTIMIZER") {
             $turboPath = "$env:TEMP\\WinOnMac_Turbo_GUI.ps1"
@@ -287,19 +519,75 @@ final class GuestBridgeServer: ObservableObject {
     
     static let persistentGuestAgentScript: String = """
     $ErrorActionPreference = 'SilentlyContinue'
+    $AgentVersion = \(agentVersion)
+    $Base = "http://10.0.2.2:18991"
     $lastWinClip = ""
+
+    # Only one agent may poll, or two would race for the same command. Stop older copies.
+    Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" |
+        Where-Object { $_.ProcessId -ne $PID -and ($_.CommandLine -like "*_guest_cmd_watcher.ps1*" -or $_.CommandLine -like "*WinOnMac_GuestAgent.ps1*") } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+
+    # Runs in its own hidden process so a large download never blocks clipboard sync.
+    $Receiver = @'
+    $ErrorActionPreference = 'Stop'
+    $t = '__TOKEN__'
+    $base = 'http://10.0.2.2:18991'
+    $desk = [Environment]::GetFolderPath('Desktop')
+    $part = Join-Path $desk ("WinOnMac-" + $t.Substring(0, 8) + ".part")
+    $saved = $false
+    try {
+        $b64 = ([string](Invoke-RestMethod -Uri "$base/file-name/$t" -TimeoutSec 10)).Trim()
+        $name = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64))
+        foreach ($c in [IO.Path]::GetInvalidFileNameChars()) { $name = $name.Replace([string]$c, '_') }
+        if (-not $name) { $name = "file" }
+        $curl = Join-Path $env:SystemRoot 'System32\\curl.exe'
+        if (Test-Path $curl) {
+            & $curl -sS -f -o $part "$base/file/$t"
+            if ($LASTEXITCODE -ne 0) { throw "download failed" }
+        } else {
+            (New-Object Net.WebClient).DownloadFile("$base/file/$t", $part)
+        }
+        $dest = Join-Path $desk $name
+        $stem = [IO.Path]::GetFileNameWithoutExtension($name)
+        $ext = [IO.Path]::GetExtension($name)
+        $i = 2
+        while (Test-Path -LiteralPath $dest) { $dest = Join-Path $desk "$stem ($i)$ext"; $i++ }
+        Move-Item -LiteralPath $part -Destination $dest
+        $saved = $true
+        Start-Process explorer.exe -ArgumentList "/select,`"$dest`""
+    } catch {
+        Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
+    }
+    # Report once, after the outcome is known, with retries so a busy Mac doesn't show a false failure
+    $ok = if ($saved) { 1 } else { 0 }
+    foreach ($attempt in 1..3) {
+        try { Invoke-RestMethod -Uri "$base/file-done/$t`?ok=$ok" -TimeoutSec 10 | Out-Null; break } catch { Start-Sleep -Seconds 2 }
+    }
+    '@
+
     while ($true) {
         try {
-            $cmd = (Invoke-RestMethod -Uri "http://10.0.2.2:18991/poll" -TimeoutSec 2).Trim()
-            if ($cmd -eq "SYNC_MAC_CLIP") {
-                $macClip = Invoke-RestMethod -Uri "http://10.0.2.2:18991/clip-mac" -TimeoutSec 2
+            $cmd = ([string](Invoke-RestMethod -Uri "$Base/poll?v=$AgentVersion" -TimeoutSec 2)).Trim()
+            if ($cmd -eq "UPDATE_AGENT") {
+                $self = "$env:PUBLIC\\WinOnMac_GuestAgent.ps1"
+                Invoke-WebRequest -Uri "$Base/agent.ps1" -OutFile $self -UseBasicParsing
+                Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$self`""
+                exit
+            } elseif ($cmd -like "SENDFILE *") {
+                $token = $cmd.Substring(9).Trim()
+                $script = $Receiver.Replace('__TOKEN__', $token)
+                $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
+                Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -EncodedCommand $encoded"
+            } elseif ($cmd -eq "SYNC_MAC_CLIP") {
+                $macClip = Invoke-RestMethod -Uri "$Base/clip-mac" -TimeoutSec 2
                 if ($macClip -and $macClip -ne $lastWinClip) {
                     $lastWinClip = [string]$macClip
                     Set-Clipboard -Value $lastWinClip
                 }
             } elseif ($cmd -eq "RUN_OPTIMIZER") {
                 $turboPath = "$env:TEMP\\WinOnMac_Turbo_GUI.ps1"
-                Invoke-RestMethod -Uri "http://10.0.2.2:18991/turbo.ps1" -OutFile $turboPath
+                Invoke-RestMethod -Uri "$Base/turbo.ps1" -OutFile $turboPath
                 Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$turboPath`""
             } elseif ($cmd -eq "OPEN_EXPLORER") {
                 foreach ($d in 'E','D','F','G') {
@@ -313,13 +601,13 @@ final class GuestBridgeServer: ObservableObject {
             } elseif ($cmd -eq "DISPLAY_SETTINGS") {
                 Start-Process "ms-settings:display"
             }
-            
+
             $curClip = Get-Clipboard -Raw
             if ($curClip -and $curClip -ne $lastWinClip -and $curClip.Length -le 65536) {
                 $lastWinClip = $curClip
                 $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($curClip))
                 $escaped = [Uri]::EscapeDataString($b64)
-                Invoke-RestMethod -Uri "http://10.0.2.2:18991/clip-win?b64=$escaped" -TimeoutSec 2 | Out-Null
+                Invoke-RestMethod -Uri "$Base/clip-win?b64=$escaped" -TimeoutSec 2 | Out-Null
             }
         } catch {}
         Start-Sleep -Milliseconds 1200

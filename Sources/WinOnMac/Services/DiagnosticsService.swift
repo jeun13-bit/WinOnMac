@@ -266,15 +266,15 @@ class DiagnosticsService: ObservableObject {
         }
         
         if let firstShare = config.sharedFolders.first {
-            let folderSizeMB = estimateDirectorySizeMB(path: firstShare.hostPath, maxLimitMB: 480)
-            let vvfatSafe = folderSizeMB < 480
+            let folderSizeMB = QEMUBackendService.sharedFolderUsageMB(path: firstShare.hostPath)
+            let vvfatSafe = folderSizeMB <= QEMUBackendService.sharedFolderLimitMB
             checks.append(PreFlightCheckItem(
                 id: "shared_folder_vvfat",
                 title: "공유 폴더(VVFAT) 용량 초과 방지 검사",
                 passed: vvfatSafe,
                 detail: vvfatSafe
                     ? "안전 (\(firstShare.name): 약 \(folderSizeMB)MB < 500MB 한계)"
-                    : "경고: '\(firstShare.name)' 폴더가 480MB를 초과하여 VVFAT 부팅 에러를 유발할 수 있습니다.",
+                    : "'\(firstShare.name)' 폴더가 \(QEMUBackendService.sharedFolderLimitMB)MB를 넘어 이번 부팅에서는 Windows에 보이지 않습니다. 큰 파일을 폴더 밖으로 옮겨 주세요.",
                 canAutoFix: !vvfatSafe,
                 fixTitle: "전용 빈 공유 폴더로 전환"
             ))
@@ -387,29 +387,6 @@ class DiagnosticsService: ObservableObject {
         return 50
     }
     
-    private func estimateDirectorySizeMB(path: String, maxLimitMB: Int) -> Int {
-        let fm = FileManager.default
-        guard let enumerator = fm.enumerator(at: URL(fileURLWithPath: path), includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles]) else {
-            return 0
-        }
-        var totalBytes: Int64 = 0
-        let maxBytes = Int64(maxLimitMB) * 1024 * 1024
-        var fileCount = 0
-        for case let fileURL as URL in enumerator {
-            fileCount += 1
-            if fileCount > 2500 {
-                return maxLimitMB + 10
-            }
-            if let vals = try? fileURL.resourceValues(forKeys: [.fileSizeKey]),
-               let sz = vals.fileSize {
-                totalBytes += Int64(sz)
-                if totalBytes > maxBytes {
-                    return Int(totalBytes / (1024 * 1024))
-                }
-            }
-        }
-        return Int(totalBytes / (1024 * 1024))
-    }
     
     private func isTCPPortInUse(port: UInt16) -> Bool {
         let sock = socket(AF_INET, SOCK_STREAM, 0)
