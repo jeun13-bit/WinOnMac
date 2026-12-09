@@ -115,10 +115,10 @@ final class GuestBridgeServer: ObservableObject {
         let agentRecentlyPolled = Date().timeIntervalSince(lastPollTimestamp) < 4.0
         if agentRecentlyPolled {
             isAgentConnected = true
-            lastGuestStatusMessage = "Windows에 명령을 보냈습니다."
+            lastGuestStatusMessage = String(localized: "Windows에 명령을 보냈습니다.")
         } else {
             isAgentConnected = false
-            lastGuestStatusMessage = "Windows 도우미가 연결되지 않았습니다. Windows의 MAC SHARED 드라이브에서 1_Click_Install_Network_And_Display.bat을 한 번 실행해 주세요. 연결되면 2분 안에 자동으로 실행됩니다."
+            lastGuestStatusMessage = String(localized: "Windows 도우미가 연결되지 않았습니다. Windows의 MAC SHARED 드라이브에서 1_Click_Install_Network_And_Display.bat을 한 번 실행해 주세요. 연결되면 2분 안에 자동으로 실행됩니다.")
         }
     }
     
@@ -246,7 +246,7 @@ final class GuestBridgeServer: ObservableObject {
             return "OK"
         } else if path.hasPrefix("/ack") {
             if path.contains("TURBO_DONE") {
-                lastGuestStatusMessage = "Windows 11 초경량 다이어트 및 최적화가 완료되었습니다."
+                lastGuestStatusMessage = String(localized: "Windows 11 초경량 다이어트 및 최적화가 완료되었습니다.")
             }
             return "OK"
         }
@@ -339,8 +339,13 @@ final class GuestBridgeServer: ObservableObject {
     [WinOnMacNative.Win32Window]::ShowWindow([WinOnMacNative.Win32Window]::GetConsoleWindow(), 0) | Out-Null
     [System.Windows.Forms.Application]::EnableVisualStyles()
 
+    # Korean UI on Korean Windows, English everywhere else
+    $IsKo = (Get-UICulture).Name -like 'ko*'
+    function T([string]$ko, [string]$en) { if ($IsKo) { $ko } else { $en } }
+    $restoreName = (T "WinOnMac 다이어트 전" "Before WinOnMac Slim Down")
+
     $form = New-Object System.Windows.Forms.Form
-    $form.Text = "WinOnMac — Windows 11 초경량 다이어트 & 가속 엔진"
+    $form.Text = (T "WinOnMac — Windows 11 초경량 다이어트 & 가속 엔진" "WinOnMac — Windows 11 Slim Down & Speed Up")
     $form.Size = New-Object System.Drawing.Size(560, 420)
     $form.StartPosition = "CenterScreen"
     $form.FormBorderStyle = "FixedDialog"
@@ -351,7 +356,7 @@ final class GuestBridgeServer: ObservableObject {
     $form.ForeColor = [System.Drawing.Color]::White
 
     $titleLbl = New-Object System.Windows.Forms.Label
-    $titleLbl.Text = "⚡ WinOnMac 초경량 다이어트 (Turbo Optimizer)"
+    $titleLbl.Text = (T "⚡ WinOnMac 초경량 다이어트 (Turbo Optimizer)" "⚡ WinOnMac Slim Down (Turbo Optimizer)")
     $titleLbl.Font = New-Object System.Drawing.Font("Malgun Gothic", 14, [System.Drawing.FontStyle]::Bold)
     $titleLbl.ForeColor = [System.Drawing.Color]::FromArgb(56, 189, 248)
     $titleLbl.Location = New-Object System.Drawing.Point(24, 18)
@@ -359,7 +364,7 @@ final class GuestBridgeServer: ObservableObject {
     $form.Controls.Add($titleLbl)
 
     $subLbl = New-Object System.Windows.Forms.Label
-    $subLbl.Text = "Apple Silicon Mac 환경에 맞춰 불필요한 기본 앱과 무거운 애니메이션을 제거합니다."
+    $subLbl.Text = (T "Apple Silicon Mac 환경에 맞춰 불필요한 기본 앱과 무거운 애니메이션을 제거합니다." "Removes unneeded built-in apps and heavy animations for Apple Silicon Macs.")
     $subLbl.Font = New-Object System.Drawing.Font("Malgun Gothic", 9.5)
     $subLbl.ForeColor = [System.Drawing.Color]::FromArgb(160, 174, 192)
     $subLbl.Location = New-Object System.Drawing.Point(26, 50)
@@ -385,7 +390,7 @@ final class GuestBridgeServer: ObservableObject {
     $form.Controls.Add($logBox)
 
     $startBtn = New-Object System.Windows.Forms.Button
-    $startBtn.Text = "다이어트 시작"
+    $startBtn.Text = (T "다이어트 시작" "Start Slim Down")
     $startBtn.Font = New-Object System.Drawing.Font("Malgun Gothic", 10, [System.Drawing.FontStyle]::Bold)
     $startBtn.Location = New-Object System.Drawing.Point(26, 324)
     $startBtn.Size = New-Object System.Drawing.Size(300, 40)
@@ -395,7 +400,7 @@ final class GuestBridgeServer: ObservableObject {
     $form.Controls.Add($startBtn)
 
     $closeBtn = New-Object System.Windows.Forms.Button
-    $closeBtn.Text = "취소"
+    $closeBtn.Text = (T "취소" "Cancel")
     $closeBtn.Font = New-Object System.Drawing.Font("Malgun Gothic", 10, [System.Drawing.FontStyle]::Bold)
     $closeBtn.Location = New-Object System.Drawing.Point(336, 324)
     $closeBtn.Size = New-Object System.Drawing.Size(182, 40)
@@ -411,42 +416,54 @@ final class GuestBridgeServer: ObservableObject {
         [System.Windows.Forms.Application]::DoEvents()
     }
 
-    $logBox.Text = "아래 작업을 진행합니다. 시작 전에 Windows 복원 지점을 만들어 언제든 되돌릴 수 있습니다.`r`n`r`n" +
-        "1. 창 애니메이션 · 그림자 · 투명 효과 끄기 (선명한 글꼴은 유지)`r`n" +
-        "2. 작업 표시줄 위젯 · Copilot 버튼 · Bing 검색 광고 끄기`r`n" +
-        "3. 기본 앱 제거: 뉴스 · 날씨 · Xbox · 솔리테어 · Clipchamp · Copilot · Skype 등`r`n" +
-        "    (카메라 · 시계 · 녹음기 · 미디어 플레이어 · Outlook · To Do는 그대로 둡니다)`r`n" +
-        "4. 진단 데이터 전송 · SysMain · Xbox 백그라운드 서비스 끄기 (검색은 유지)`r`n" +
-        "5. 고성능 전원 모드 켜기 · 최대 절전 끄기`r`n" +
-        "6. 탐색기 다시 시작`r`n`r`n" +
-        "되돌리기: 시작 메뉴에서 '복원 지점 만들기' → [시스템 복원] → 'WinOnMac 다이어트 전'"
+    $logBox.Text = if ($IsKo) {
+        "아래 작업을 진행합니다. 시작 전에 Windows 복원 지점을 만들어 언제든 되돌릴 수 있습니다.`r`n`r`n" +
+            "1. 창 애니메이션 · 그림자 · 투명 효과 끄기 (선명한 글꼴은 유지)`r`n" +
+            "2. 작업 표시줄 위젯 · Copilot 버튼 · Bing 검색 광고 끄기`r`n" +
+            "3. 기본 앱 제거: 뉴스 · 날씨 · Xbox · 솔리테어 · Clipchamp · Copilot · Skype 등`r`n" +
+            "    (카메라 · 시계 · 녹음기 · 미디어 플레이어 · Outlook · To Do는 그대로 둡니다)`r`n" +
+            "4. 진단 데이터 전송 · SysMain · Xbox 백그라운드 서비스 끄기 (검색은 유지)`r`n" +
+            "5. 고성능 전원 모드 켜기 · 최대 절전 끄기`r`n" +
+            "6. 탐색기 다시 시작`r`n`r`n" +
+            "되돌리기: 시작 메뉴에서 '복원 지점 만들기' → [시스템 복원] → '$restoreName'"
+    } else {
+        "The following steps will run. A Windows restore point is created first so you can undo everything.`r`n`r`n" +
+            "1. Turn off window animations, shadows, and transparency (sharp fonts stay on)`r`n" +
+            "2. Turn off taskbar widgets, the Copilot button, and Bing search ads`r`n" +
+            "3. Remove built-in apps: News, Weather, Xbox, Solitaire, Clipchamp, Copilot, Skype, and more`r`n" +
+            "    (Camera, Clock, Sound Recorder, Media Player, Outlook, and To Do are kept)`r`n" +
+            "4. Turn off diagnostic data, SysMain, and Xbox background services (Search stays on)`r`n" +
+            "5. Turn on the High Performance power plan and turn off hibernation`r`n" +
+            "6. Restart File Explorer`r`n`r`n" +
+            "To undo: Start menu > 'Create a restore point' > [System Restore] > '$restoreName'"
+    }
     $form.Add_Shown({ $form.Activate() })
 
     $startBtn.Add_Click({
         $startBtn.Enabled = $false
         $closeBtn.Enabled = $false
-        $closeBtn.Text = "진행 중..."
+        $closeBtn.Text = (T "진행 중..." "Working...")
         $logBox.Clear()
         $ErrorActionPreference = 'SilentlyContinue'
 
-        Append-Step "▶ [0/6] 시스템 복원 지점 만드는 중 (되돌리기용)..."
+        Append-Step (T "▶ [0/6] 시스템 복원 지점 만드는 중 (되돌리기용)..." "▶ [0/6] Creating a system restore point (for undo)...")
         $progBar.Value = 8
         $restoreOk = $false
         try {
             Enable-ComputerRestore -Drive "$env:SystemDrive\\" -ErrorAction Stop
             New-ItemProperty -Path "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\SystemRestore" -Name "SystemRestorePointCreationFrequency" -PropertyType DWord -Value 0 -Force | Out-Null
-            Checkpoint-Computer -Description "WinOnMac 다이어트 전" -RestorePointType "MODIFY_SETTINGS" -ErrorAction Stop
+            Checkpoint-Computer -Description $restoreName -RestorePointType "MODIFY_SETTINGS" -ErrorAction Stop
             $restoreOk = $true
-            Append-Step "    복원 지점 생성 완료"
+            Append-Step (T "    복원 지점 생성 완료" "    Restore point created")
         } catch {
-            Append-Step "    복원 지점을 만들지 못했습니다: $($_.Exception.Message)"
+            Append-Step (T "    복원 지점을 만들지 못했습니다: $($_.Exception.Message)" "    Couldn't create a restore point: $($_.Exception.Message)")
         }
         if (-not $restoreOk) {
-            $answer = [System.Windows.Forms.MessageBox]::Show($form, "복원 지점을 만들지 못했습니다.`r`n되돌릴 방법 없이 계속할까요?", "WinOnMac", "YesNo", "Warning")
+            $answer = [System.Windows.Forms.MessageBox]::Show($form, (T "복원 지점을 만들지 못했습니다.`r`n되돌릴 방법 없이 계속할까요?" "Couldn't create a restore point.`r`nContinue without a way to undo?"), "WinOnMac", "YesNo", "Warning")
             if ($answer -ne "Yes") { $form.Close(); return }
         }
 
-        Append-Step "▶ [1/6] 창 애니메이션 · 그림자 · 투명 효과 해제 중 (ClearType 선명한 글꼴 유지)..."
+        Append-Step (T "▶ [1/6] 창 애니메이션 · 그림자 · 투명 효과 해제 중 (ClearType 선명한 글꼴 유지)..." "▶ [1/6] Turning off window animations, shadows, and transparency (keeping ClearType fonts)...")
         $progBar.Value = 18
         Set-ItemProperty -Path "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VisualEffects" -Name "VisualFXSetting" -Type DWord -Value 3 -Force
         Set-ItemProperty -Path "HKCU:\\Control Panel\\Desktop" -Name "UserPreferencesMask" -Type Binary -Value ([byte[]](0x90,0x12,0x03,0x80,0x10,0x00,0x00,0x00)) -Force
@@ -460,7 +477,7 @@ final class GuestBridgeServer: ObservableObject {
         Set-ItemProperty -Path "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced" -Name "ListviewShadow" -Type DWord -Value 0 -Force
         [System.Windows.Forms.Application]::DoEvents()
 
-        Append-Step "▶ [2/6] 작업 표시줄 뉴스/날씨 위젯, Copilot, Bing 웹 검색 광고 비활성화 중..."
+        Append-Step (T "▶ [2/6] 작업 표시줄 뉴스/날씨 위젯, Copilot, Bing 웹 검색 광고 비활성화 중..." "▶ [2/6] Turning off taskbar news/weather widgets, Copilot, and Bing web search ads...")
         $progBar.Value = 36
         New-Item -Path "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Dsh" -Force | Out-Null
         Set-ItemProperty -Path "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Dsh" -Name "AllowNewsAndInterests" -Type DWord -Value 0 -Force
@@ -472,7 +489,7 @@ final class GuestBridgeServer: ObservableObject {
         Set-ItemProperty -Path "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Search" -Name "BingSearchEnabled" -Type DWord -Value 0 -Force
         [System.Windows.Forms.Application]::DoEvents()
 
-        Append-Step "▶ [3/6] 불필요한 기본 앱 제거 중 (뉴스, 날씨, Xbox, 솔리테어, Copilot, Clipchamp 등)..."
+        Append-Step (T "▶ [3/6] 불필요한 기본 앱 제거 중 (뉴스, 날씨, Xbox, 솔리테어, Copilot, Clipchamp 등)..." "▶ [3/6] Removing unneeded built-in apps (News, Weather, Xbox, Solitaire, Copilot, Clipchamp, and more)...")
         $progBar.Value = 58
         $bloatApps = @("*BingNews*","*BingWeather*","*BingFinance*","*BingSports*","*Microsoft.Xbox*","*XboxGamingOverlay*","*XboxGameOverlay*","*GamingApp*","*MicrosoftSolitaireCollection*","*Microsoft.People*","*WindowsFeedbackHub*","*GetHelp*","*Getstarted*","*WindowsMaps*","*PowerAutomateDesktop*","*Clipchamp*","*Copilot*","*MicrosoftFamily*","*SkypeApp*","*YourPhone*","*ZuneVideo*","*MicrosoftOfficeHub*")
         foreach ($app in $bloatApps) {
@@ -482,7 +499,7 @@ final class GuestBridgeServer: ObservableObject {
         Stop-Process -Name "OneDrive" -Force -ErrorAction SilentlyContinue
         Remove-ItemProperty -Path "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" -Name "OneDrive" -ErrorAction SilentlyContinue
 
-        Append-Step "▶ [4/6] 무거운 백그라운드 서비스 중지 (진단 데이터 전송, SysMain, Xbox)..."
+        Append-Step (T "▶ [4/6] 무거운 백그라운드 서비스 중지 (진단 데이터 전송, SysMain, Xbox)..." "▶ [4/6] Stopping heavy background services (diagnostic data, SysMain, Xbox)...")
         $progBar.Value = 78
         New-Item -Path "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\BackgroundAccessApplications" -Force | Out-Null
         Set-ItemProperty -Path "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\BackgroundAccessApplications" -Name "GlobalUserDisabled" -Type DWord -Value 1 -Force
@@ -493,23 +510,23 @@ final class GuestBridgeServer: ObservableObject {
             [System.Windows.Forms.Application]::DoEvents()
         }
 
-        Append-Step "▶ [5/6] 최고 성능(High Performance) 전원 플랜 활성화 및 절전 공간 확보..."
+        Append-Step (T "▶ [5/6] 최고 성능(High Performance) 전원 플랜 활성화 및 절전 공간 확보..." "▶ [5/6] Switching to the High Performance power plan and turning off hibernation...")
         $progBar.Value = 90
         powercfg -duplicatescheme 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c | Out-Null
         powercfg -setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c
         powercfg -h off
         [System.Windows.Forms.Application]::DoEvents()
 
-        Append-Step "▶ [6/6] Windows 탐색기(Explorer) 초경량 모드 적용 및 재시작..."
+        Append-Step (T "▶ [6/6] Windows 탐색기(Explorer) 초경량 모드 적용 및 재시작..." "▶ [6/6] Applying lightweight settings and restarting File Explorer...")
         Stop-Process -Name "explorer" -Force -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 1
         $progBar.Value = 100
 
         Append-Step ""
-        Append-Step "✅ 모든 초경량 다이어트 및 속도 최적화가 완료되었습니다!"
-        $titleLbl.Text = "✅ Windows 11 초경량 다이어트 완료!"
+        Append-Step (T "✅ 모든 초경량 다이어트 및 속도 최적화가 완료되었습니다!" "✅ All slimming and speed optimizations are complete.")
+        $titleLbl.Text = (T "✅ Windows 11 초경량 다이어트 완료!" "✅ Windows 11 Slim Down Complete")
         $titleLbl.ForeColor = [System.Drawing.Color]::FromArgb(16, 185, 129)
-        $closeBtn.Text = "확인 (창 닫기)"
+        $closeBtn.Text = (T "확인 (창 닫기)" "OK (Close)")
         $closeBtn.BackColor = [System.Drawing.Color]::FromArgb(16, 185, 129)
         $closeBtn.Enabled = $true
         $form.Activate()

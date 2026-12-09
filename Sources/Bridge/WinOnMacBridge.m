@@ -17,6 +17,22 @@
 - (void)openSharedFolder;
 @end
 
+// Two-way string table: Korean when WinOnMac (or, failing that, the system) prefers Korean, English otherwise
+static BOOL WOMIsKorean(void) {
+    static BOOL korean;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        const char *forced = getenv("WINONMAC_LANG");
+        NSString *lang = forced ? @(forced) : (NSLocale.preferredLanguages.firstObject ?: @"en");
+        korean = [lang hasPrefix:@"ko"];
+    });
+    return korean;
+}
+
+static NSString *WOMText(NSString *ko, NSString *en) {
+    return WOMIsKorean() ? ko : en;
+}
+
 @implementation WinOnMacBridgeController
 
 + (instancetype)shared {
@@ -194,7 +210,7 @@ static BOOL winOnMac_windowShouldClose(id self, SEL _cmd, id sender) {
     dispatch_async(dispatch_get_main_queue(), ^{
         self.isPaused = YES;
         if (self.pauseResumeButton) {
-            [self.pauseResumeButton setTitle:@"▶ 재개"];
+            [self.pauseResumeButton setTitle:WOMText(@"▶ 재개", @"▶ Resume")];
         }
         malloc_zone_pressure_relief(NULL, 0);
         setpriority(PRIO_DARWIN_PROCESS, 0, PRIO_DARWIN_BG);
@@ -206,7 +222,7 @@ static BOOL winOnMac_windowShouldClose(id self, SEL _cmd, id sender) {
     dispatch_async(dispatch_get_main_queue(), ^{
         self.isPaused = NO;
         if (self.pauseResumeButton) {
-            [self.pauseResumeButton setTitle:@"⏸ 절전"];
+            [self.pauseResumeButton setTitle:WOMText(@"⏸ 절전", @"⏸ Pause")];
         }
         setpriority(PRIO_DARWIN_PROCESS, 0, 0);
         [NSApp unhideWithoutActivation];
@@ -252,32 +268,37 @@ static BOOL winOnMac_windowShouldClose(id self, SEL _cmd, id sender) {
     
     NSView *barView = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 380, 26)];
     
-    NSButton *btn100 = [NSButton buttonWithTitle:@"100% 창모드" target:self action:@selector(restoreWindow100)];
+    NSButton *btn100 = [NSButton buttonWithTitle:WOMText(@"100% 창모드", @"100% Size") target:self action:@selector(restoreWindow100)];
     btn100.bezelStyle = NSBezelStyleAccessoryBarAction;
     btn100.font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
-    btn100.frame = NSMakeRect(4, 2, 78, 22);
     
-    NSButton *btnFull = [NSButton buttonWithTitle:@"전체화면" target:self action:@selector(toggleFullscreen)];
+    NSButton *btnFull = [NSButton buttonWithTitle:WOMText(@"전체화면", @"Full Screen") target:self action:@selector(toggleFullscreen)];
     btnFull.bezelStyle = NSBezelStyleAccessoryBarAction;
     btnFull.font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
-    btnFull.frame = NSMakeRect(86, 2, 62, 22);
     
-    NSButton *btnPause = [NSButton buttonWithTitle:@"⏸ 절전" target:self action:@selector(togglePauseFromTitlebar)];
+    NSButton *btnPause = [NSButton buttonWithTitle:WOMText(@"⏸ 절전", @"⏸ Pause") target:self action:@selector(togglePauseFromTitlebar)];
     btnPause.bezelStyle = NSBezelStyleAccessoryBarAction;
     btnPause.font = [NSFont systemFontOfSize:11 weight:NSFontWeightSemibold];
-    btnPause.frame = NSMakeRect(152, 2, 60, 22);
     self.pauseResumeButton = btnPause;
     
-    NSButton *btnDiet = [NSButton buttonWithTitle:@"⚡ 다이어트" target:self action:@selector(triggerTurboDiet)];
+    NSButton *btnDiet = [NSButton buttonWithTitle:WOMText(@"⚡ 다이어트", @"⚡ Slim Down") target:self action:@selector(triggerTurboDiet)];
     btnDiet.bezelStyle = NSBezelStyleAccessoryBarAction;
     btnDiet.font = [NSFont systemFontOfSize:11 weight:NSFontWeightSemibold];
-    btnDiet.frame = NSMakeRect(216, 2, 74, 22);
     
-    NSButton *btnShare = [NSButton buttonWithTitle:@"📂 공유폴더" target:self action:@selector(openSharedFolder)];
+    NSButton *btnShare = [NSButton buttonWithTitle:WOMText(@"📂 공유폴더", @"📂 Shared") target:self action:@selector(openSharedFolder)];
     btnShare.bezelStyle = NSBezelStyleAccessoryBarAction;
     btnShare.font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
-    btnShare.frame = NSMakeRect(294, 2, 72, 22);
     
+    CGFloat x = 4;
+    for (NSButton *b in @[btn100, btnFull, btnPause, btnDiet, btnShare]) {
+        [b sizeToFit];
+        CGFloat w = MAX(b.frame.size.width, 56);
+        // The pause button flips between two titles; keep room for the longer one
+        if (b == btnPause) w = MAX(w, 64);
+        b.frame = NSMakeRect(x, 2, w, 22);
+        x += w + 4;
+    }
+    barView.frame = NSMakeRect(0, 0, x + 10, 26);
     [barView addSubview:btn100];
     [barView addSubview:btnFull];
     [barView addSubview:btnPause];
@@ -341,9 +362,9 @@ static void winOnMac_setTitle(id self, SEL _cmd, NSString *title) {
         if ([item.title hasPrefix:@"About QEMU"]) {
             item.hidden = YES;
         } else if ([item.title hasPrefix:@"Quit QEMU"]) {
-            item.title = @"Windows 종료";
+            item.title = WOMText(@"Windows 종료", @"Quit Windows");
         } else if ([item.title hasPrefix:@"Hide QEMU"]) {
-            item.title = @"Windows 가리기";
+            item.title = WOMText(@"Windows 가리기", @"Hide Windows");
         } else if ([item.title containsString:@"QEMU"]) {
             item.title = [item.title stringByReplacingOccurrencesOfString:@"QEMU" withString:@"Windows"];
         }

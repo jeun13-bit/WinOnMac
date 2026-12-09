@@ -24,6 +24,26 @@ if [ -f "Sources/Bridge/WinOnMacBridge.m" ]; then
     codesign --force --sign - "${APP_BUNDLE}/Contents/Resources/libWinOnMacBridge.dylib"
 fi
 
+# SwiftUI Text and String(localized:) look strings up in Bundle.main, so the compiled
+# String Catalog (.lproj folders in the SwiftPM resource bundle) must sit in Contents/Resources
+RESOURCE_BUNDLE="${BUILD_DIR}/${APP_NAME}_${APP_NAME}.bundle"
+LPROJ_FOUND=0
+for lproj in "${RESOURCE_BUNDLE}"/Contents/Resources/*.lproj "${RESOURCE_BUNDLE}"/*.lproj; do
+    [ -d "$lproj" ] || continue
+    cp -R "$lproj" "${APP_BUNDLE}/Contents/Resources/"
+    LPROJ_FOUND=1
+done
+# Korean is the source language, so the catalog compiles no ko table; an (empty) ko.lproj
+# still has to exist for macOS to treat Korean as a supported localization
+if [ ! -d "${APP_BUNDLE}/Contents/Resources/ko.lproj" ]; then
+    mkdir -p "${APP_BUNDLE}/Contents/Resources/ko.lproj"
+    printf '/* Korean is the source language: keys are the Korean strings */\n' > "${APP_BUNDLE}/Contents/Resources/ko.lproj/Localizable.strings"
+fi
+if [ "$LPROJ_FOUND" -eq 0 ]; then
+    echo "error: no compiled .lproj found in ${RESOURCE_BUNDLE}" >&2
+    exit 1
+fi
+
 if [ -f "AppIcon.icns" ]; then
     cp "AppIcon.icns" "${APP_BUNDLE}/Contents/Resources/AppIcon.icns"
 fi
@@ -33,6 +53,13 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>ko</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>ko</string>
+        <string>en</string>
+    </array>
     <key>CFBundleExecutable</key>
     <string>${APP_NAME}</string>
     <key>CFBundleIdentifier</key>

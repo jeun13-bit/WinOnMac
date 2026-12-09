@@ -8,7 +8,7 @@ struct VMDetailView: View {
     
     @State private var activeSheet: InspectorSheet? = nil
     @State private var isCompactingDisk: Bool = false
-    @State private var localStatusMessage: String = "준비 완료"
+    @State private var localStatusMessage: String = String(localized: "준비 완료")
     @State private var alertMessage: String?
     @State private var showAlert: Bool = false
     @State private var confirmRestore: Bool = false
@@ -25,11 +25,11 @@ struct VMDetailView: View {
         
         var title: String {
             switch self {
-            case .hardware: return "하드웨어 리소스 설정 (CPU · RAM · 오디오)"
-            case .integration: return "Mac ↔ Windows 공유 폴더 & 네트워크"
-            case .isoWizard: return "Windows ISO 마운트 & OS 재설치 마법사"
-            case .monitoring: return "시스템 진단 & 실시간 텔레메트리"
-            case .console: return "가상화 엔진 로그"
+            case .hardware: return String(localized: "하드웨어 리소스 설정 (CPU · RAM · 오디오)")
+            case .integration: return String(localized: "Mac ↔ Windows 공유 폴더 & 네트워크")
+            case .isoWizard: return String(localized: "Windows ISO 마운트 & OS 재설치 마법사")
+            case .monitoring: return String(localized: "시스템 진단 & 실시간 텔레메트리")
+            case .console: return String(localized: "가상화 엔진 로그")
             }
         }
         
@@ -79,7 +79,7 @@ struct VMDetailView: View {
                         snapshotSection
                     } else {
                         VStack(alignment: .leading, spacing: 10) {
-                            SectionHeader(title: "Windows 설치 준비")
+                            SectionHeader(title: String(localized: "Windows 설치 준비"))
                             preInstallWizardSection
                         }
                     }
@@ -152,7 +152,7 @@ struct VMDetailView: View {
         .confirmationDialog("Windows를 강제 종료할까요?", isPresented: $confirmForceStop, titleVisibility: .visible) {
             Button("강제 종료", role: .destructive) {
                 backend.guestBridge.lastGuestStatusMessage = ""
-                localStatusMessage = "Windows를 강제 종료했습니다."
+                localStatusMessage = String(localized: "Windows를 강제 종료했습니다.")
                 backend.stopVM(vm, force: true)
             }
             Button("취소", role: .cancel) {}
@@ -171,13 +171,13 @@ struct VMDetailView: View {
         }
         .onChange(of: status) { _, newStatus in
             if newStatus == .error {
-                localStatusMessage = "가상머신 실행 중 오류가 감지되었습니다. 툴바의 [설정 › 시스템 진단]을 확인하세요."
+                localStatusMessage = String(localized: "가상머신 실행 중 오류가 감지되었습니다. 툴바의 [설정 › 시스템 진단]을 확인하세요.")
             } else if newStatus == .paused {
-                localStatusMessage = "Windows를 일시정지했습니다. CPU 사용이 0%가 됩니다."
+                localStatusMessage = String(localized: "Windows를 일시정지했습니다. CPU 사용이 0%가 됩니다.")
             } else if newStatus == .running {
-                localStatusMessage = "Windows 11 가상머신이 실행 중입니다."
+                localStatusMessage = String(localized: "Windows 11 가상머신이 실행 중입니다.")
             } else if newStatus == .stopped {
-                localStatusMessage = "가상머신이 안전하게 종료되었습니다."
+                localStatusMessage = String(localized: "가상머신이 안전하게 종료되었습니다.")
             }
         }
     }
@@ -187,11 +187,11 @@ struct VMDetailView: View {
     }
     
     private var statusText: String {
-        if isShuttingDown { return "종료 중" }
-        if isRunning { return status == .starting ? "시작 중" : "실행 중" }
-        if isPaused { return "일시정지됨" }
-        if status == .error { return "오류" }
-        return isOSInstalled ? "꺼짐" : "설치 필요"
+        if isShuttingDown { return String(localized: "종료 중") }
+        if isRunning { return status == .starting ? String(localized: "시작 중") : String(localized: "실행 중") }
+        if isPaused { return String(localized: "일시정지됨") }
+        if status == .error { return String(localized: "오류") }
+        return isOSInstalled ? String(localized: "꺼짐") : String(localized: "설치 필요")
     }
     
     private var statusColor: Color {
@@ -285,15 +285,15 @@ struct VMDetailView: View {
                 }
             } else {
                 let isInstall = !isOSInstalled && !isPaused
-                let title = isPaused ? "재개" : (isInstall ? "설치 시작" : "Windows 시작")
+                let title = isPaused ? String(localized: "재개") : (isInstall ? String(localized: "설치 시작") : String(localized: "Windows 시작"))
                 let enabled = isPaused || backend.isQemuInstalled
                 Button {
                     backend.guestBridge.lastGuestStatusMessage = ""
                     if isPaused {
                         backend.resumeVM(vm)
-                        localStatusMessage = "Windows 창이 다시 열리며 일시정지 상태에서 복귀했습니다."
+                        localStatusMessage = String(localized: "Windows 창이 다시 열리며 일시정지 상태에서 복귀했습니다.")
                     } else {
-                        localStatusMessage = "Windows 11 가상머신을 부팅하고 있습니다..."
+                        localStatusMessage = String(localized: "Windows 11 가상머신을 부팅하고 있습니다...")
                         backend.startVM(vm)
                     }
                 } label: {
@@ -317,7 +317,7 @@ struct VMDetailView: View {
                 .buttonStyle(.plain)
                 .disabled(!enabled)
                 .opacity(enabled ? 1 : 0.45)
-                .help(enabled ? title : "먼저 가상화 엔진을 설치하세요")
+                .help(enabled ? title : String(localized: "먼저 가상화 엔진을 설치하세요"))
                 .keyboardShortcut("r", modifiers: .command)
             }
             Spacer()
@@ -327,19 +327,19 @@ struct VMDetailView: View {
     private var heroControlBar: some View {
         HStack(spacing: 8) {
             if isRunning {
-                HeroControlButton(title: "100% 창모드", systemImage: "macwindow") {
+                HeroControlButton(title: String(localized: "100% 창모드"), systemImage: "macwindow") {
                     backend.guestBridge.lastGuestStatusMessage = ""
-                    localStatusMessage = "Windows 창을 \(vm.displayResolution) (100% 원래 크기)로 정렬했습니다."
+                    localStatusMessage = String(localized: "Windows 창을 \(vm.displayResolution) (100% 원래 크기)로 정렬했습니다.")
                     backend.exitFullscreenAndRestore100PercentWindow()
                 }
-                HeroControlButton(title: "전체화면", systemImage: "arrow.up.left.and.arrow.down.right") {
+                HeroControlButton(title: String(localized: "전체화면"), systemImage: "arrow.up.left.and.arrow.down.right") {
                     backend.guestBridge.lastGuestStatusMessage = ""
-                    localStatusMessage = "Windows 전체화면 모드를 전환했습니다."
+                    localStatusMessage = String(localized: "Windows 전체화면 모드를 전환했습니다.")
                     backend.toggleQemuFullscreen()
                 }
-                HeroControlButton(title: "일시정지", systemImage: "pause.fill") {
+                HeroControlButton(title: String(localized: "일시정지"), systemImage: "pause.fill") {
                     backend.pauseVM(vm)
-                    localStatusMessage = "Windows 창을 숨기고 일시정지했습니다. CPU 사용이 0%가 됩니다."
+                    localStatusMessage = String(localized: "Windows 창을 숨기고 일시정지했습니다. CPU 사용이 0%가 됩니다.")
                 }
             }
             Spacer()
@@ -350,13 +350,13 @@ struct VMDetailView: View {
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.white.opacity(0.85))
                 }
-                HeroControlButton(title: "강제 종료", systemImage: "bolt.slash", role: .destructive) {
+                HeroControlButton(title: String(localized: "강제 종료"), systemImage: "bolt.slash", role: .destructive) {
                     confirmForceStop = true
                 }
             } else {
-                HeroControlButton(title: "종료", systemImage: "power", role: .destructive) {
+                HeroControlButton(title: String(localized: "종료"), systemImage: "power", role: .destructive) {
                     backend.guestBridge.lastGuestStatusMessage = ""
-                    localStatusMessage = "Windows에 종료 신호를 보냈습니다. Windows가 스스로 종료되면 창이 닫힙니다."
+                    localStatusMessage = String(localized: "Windows에 종료 신호를 보냈습니다. Windows가 스스로 종료되면 창이 닫힙니다.")
                     backend.stopVM(vm, force: false)
                 }
             }
@@ -369,15 +369,15 @@ struct VMDetailView: View {
         let usedGB = Double(vm.diskUsageBytes) / (1024 * 1024 * 1024)
         let ratio = min(1, usedGB / Double(max(1, vm.diskSizeGB)))
         return HStack(spacing: 10) {
-            SpecTile(icon: "cpu", label: "프로세서", value: "\(vm.cpuCores)코어")
-            SpecTile(icon: "memorychip", label: "메모리", value: "\(vm.memoryMB / 1024) GB")
-            SpecTile(icon: "internaldrive", label: "디스크", value: String(format: "%.1f / %d GB", usedGB, vm.diskSizeGB)) {
+            SpecTile(icon: "cpu", label: String(localized: "프로세서"), value: String(localized: "\(vm.cpuCores)코어"))
+            SpecTile(icon: "memorychip", label: String(localized: "메모리"), value: "\(vm.memoryMB / 1024) GB")
+            SpecTile(icon: "internaldrive", label: String(localized: "디스크"), value: String(format: "%.1f / %d GB", usedGB, vm.diskSizeGB)) {
                 ProgressView(value: ratio)
                     .progressViewStyle(.linear)
                     .controlSize(.mini)
                     .tint(ratio > 0.85 ? ObsidianTheme.amberStatus : Color.accentColor)
             }
-            SpecTile(icon: "display", label: "해상도", value: vm.displayResolution.replacingOccurrences(of: "x", with: " × "))
+            SpecTile(icon: "display", label: String(localized: "해상도"), value: vm.displayResolution.replacingOccurrences(of: "x", with: " × "))
         }
         .fixedSize(horizontal: false, vertical: true)
         .contextMenu {
@@ -389,13 +389,13 @@ struct VMDetailView: View {
     
     private var quickActionsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "빠른 작업")
+            SectionHeader(title: String(localized: "빠른 작업"))
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 270), spacing: 10)], spacing: 10) {
                 ActionTile(
                     icon: "folder.fill",
                     tint: .blue,
-                    title: "공유 폴더 열기",
-                    subtitle: isRunning ? "Finder와 Windows 탐색기에서 함께 엽니다" : "Mac Finder에서 Windows 공유 폴더를 엽니다"
+                    title: String(localized: "공유 폴더 열기"),
+                    subtitle: isRunning ? String(localized: "Finder와 Windows 탐색기에서 함께 엽니다") : String(localized: "Mac Finder에서 Windows 공유 폴더를 엽니다")
                 ) {
                     if let share = vm.sharedFolders.first {
                         try? FileManager.default.createDirectory(atPath: share.hostPath, withIntermediateDirectories: true)
@@ -403,17 +403,17 @@ struct VMDetailView: View {
                     }
                     if isRunning {
                         backend.sendCommandToWindowsGuest(for: vm, command: "OPEN_EXPLORER")
-                        localStatusMessage = "Mac Finder와 Windows 탐색기에서 공유 폴더를 열었습니다."
+                        localStatusMessage = String(localized: "Mac Finder와 Windows 탐색기에서 공유 폴더를 열었습니다.")
                     } else {
-                        localStatusMessage = "Mac Finder에서 Windows 공유 폴더를 열었습니다."
+                        localStatusMessage = String(localized: "Mac Finder에서 Windows 공유 폴더를 열었습니다.")
                     }
                 }
                 
                 ActionTile(
                     icon: "doc.on.clipboard.fill",
                     tint: .purple,
-                    title: "클립보드 공유",
-                    subtitle: "Mac과 Windows에서 복사한 텍스트를 자동 동기화합니다",
+                    title: String(localized: "클립보드 공유"),
+                    subtitle: String(localized: "Mac과 Windows에서 복사한 텍스트를 자동 동기화합니다"),
                     action: toggleClipboard
                 ) {
                     Toggle("", isOn: Binding(
@@ -428,14 +428,14 @@ struct VMDetailView: View {
                 ActionTile(
                     icon: "bolt.fill",
                     tint: .orange,
-                    title: "Windows 다이어트",
-                    subtitle: isRunning ? "Windows에서 내용 확인 후 시작 · 복원 지점 자동 생성" : "실행 중에 누르면 Windows에서 바로 실행됩니다"
+                    title: String(localized: "Windows 다이어트"),
+                    subtitle: isRunning ? String(localized: "Windows에서 내용 확인 후 시작 · 복원 지점 자동 생성") : String(localized: "실행 중에 누르면 Windows에서 바로 실행됩니다")
                 ) {
                     if isRunning {
-                        localStatusMessage = "Windows 화면 중앙에 초경량 다이어트 도구를 실행합니다..."
+                        localStatusMessage = String(localized: "Windows 화면 중앙에 초경량 다이어트 도구를 실행합니다...")
                         backend.sendCommandToWindowsGuest(for: vm, command: "RUN_OPTIMIZER")
                     } else if let share = vm.sharedFolders.first {
-                        localStatusMessage = "Windows 실행 중에 누르시면 화면에서 바로 실행됩니다."
+                        localStatusMessage = String(localized: "Windows 실행 중에 누르시면 화면에서 바로 실행됩니다.")
                         NSWorkspace.shared.selectFile(
                             (share.hostPath as NSString).appendingPathComponent("2_Click_Windows_Diet_Turbo_Optimizer.bat"),
                             inFileViewerRootedAtPath: share.hostPath
@@ -446,17 +446,17 @@ struct VMDetailView: View {
                 ActionTile(
                     icon: "arrow.down.right.and.arrow.up.left",
                     tint: .teal,
-                    title: isCompactingDisk ? "디스크 압축 중..." : "디스크 용량 회수",
-                    subtitle: (isRunning || isPaused) ? "Windows를 종료한 뒤 사용할 수 있습니다" : "빈 블록을 압축해 Mac 저장공간을 확보합니다",
+                    title: isCompactingDisk ? String(localized: "디스크 압축 중...") : String(localized: "디스크 용량 회수"),
+                    subtitle: (isRunning || isPaused) ? String(localized: "Windows를 종료한 뒤 사용할 수 있습니다") : String(localized: "빈 블록을 압축해 Mac 저장공간을 확보합니다"),
                     isEnabled: !isRunning && !isPaused && !isCompactingDisk
                 ) {
                     guard !isRunning && !isPaused && !isCompactingDisk else {
                         backend.guestBridge.lastGuestStatusMessage = ""
-                        localStatusMessage = "가상머신이 완전히 종료된 상태에서 디스크 용량 회수를 실행할 수 있습니다."
+                        localStatusMessage = String(localized: "가상머신이 완전히 종료된 상태에서 디스크 용량 회수를 실행할 수 있습니다.")
                         return
                     }
                     isCompactingDisk = true
-                    localStatusMessage = "가상 디스크 빈 공간 압축을 진행하고 있습니다..."
+                    localStatusMessage = String(localized: "가상 디스크 빈 공간 압축을 진행하고 있습니다...")
                     backend.compactVirtualDisk(for: vm) { msg in
                         isCompactingDisk = false
                         localStatusMessage = msg
@@ -473,14 +473,14 @@ struct VMDetailView: View {
     private func toggleClipboard() {
         vm.enableClipboardSharing.toggle()
         store.updateVM(vm)
-        localStatusMessage = vm.enableClipboardSharing ? "양방향 클립보드 공유가 켜졌습니다." : "양방향 클립보드 공유가 꺼졌습니다."
+        localStatusMessage = vm.enableClipboardSharing ? String(localized: "양방향 클립보드 공유가 켜졌습니다.") : String(localized: "양방향 클립보드 공유가 꺼졌습니다.")
     }
     
     // MARK: - 4. Snapshot
     
     private var snapshotSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "스냅샷")
+            SectionHeader(title: String(localized: "스냅샷"))
             HStack(spacing: 12) {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(Color.green.gradient)
@@ -491,9 +491,9 @@ struct VMDetailView: View {
                             .foregroundStyle(.white)
                     )
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(backend.hasSnapshot(for: vm) ? "복원 지점 있음" : "복원 지점 없음")
+                    Text(backend.hasSnapshot(for: vm) ? String(localized: "복원 지점 있음") : String(localized: "복원 지점 없음"))
                         .font(.system(size: 13, weight: .semibold))
-                    Text(backend.isVMOff(vm) ? backend.snapshotInfoString(for: vm) : "Windows를 종료하면 저장하거나 복원할 수 있습니다")
+                    Text(backend.isVMOff(vm) ? backend.snapshotInfoString(for: vm) : String(localized: "Windows를 종료하면 저장하거나 복원할 수 있습니다"))
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
@@ -597,7 +597,7 @@ struct VMDetailView: View {
                         .font(.title2)
                         .foregroundStyle(backend.isQemuInstalled ? .green : .orange)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(backend.isQemuInstalled ? "1단계 완료: 가상화 엔진 준비됨" : "1단계: 가상화 엔진 원클릭 설치 필요")
+                        Text(backend.isQemuInstalled ? String(localized: "1단계 완료: 가상화 엔진 준비됨") : String(localized: "1단계: 가상화 엔진 원클릭 설치 필요"))
                             .font(.headline)
                             .foregroundStyle(.primary)
                         Text(backend.qemuVersion)
@@ -606,7 +606,7 @@ struct VMDetailView: View {
                     }
                     Spacer()
                     if !backend.isQemuInstalled {
-                        Button(backend.isInstallingEngine ? "설치 중..." : "엔진 자동 설치") {
+                        Button(backend.isInstallingEngine ? String(localized: "설치 중...") : String(localized: "엔진 자동 설치")) {
                             backend.installEngineViaHomebrew()
                         }
                         .controlSize(.small)
@@ -642,13 +642,13 @@ struct VMDetailView: View {
                         Text("2단계: Windows 11 ARM64 설치 ISO 선택")
                             .font(.headline)
                             .foregroundStyle(.primary)
-                        Text(vm.isoPath ?? "ISO 파일을 연결하고 상단의 [Windows 설치 시작]만 누르면 TPM 우회와 드라이버 설치가 모두 자동으로 진행됩니다.")
+                        Text(vm.isoPath ?? String(localized: "ISO 파일을 연결하고 상단의 [Windows 설치 시작]만 누르면 TPM 우회와 드라이버 설치가 모두 자동으로 진행됩니다."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
                     Spacer()
-                    Link("MS 공식 ISO 받기", destination: URL(string: "https://www.microsoft.com/ko-kr/software-download/windows11arm64")!)
+                    Link("MS 공식 ISO 받기", destination: URL(string: "https://www.microsoft.com/software-download/windows11arm64")!)
                         .font(.caption.weight(.medium))
                     Button("ISO 파일 선택...") {
                         pickISO { path in
@@ -714,7 +714,7 @@ struct VMDetailView: View {
                         ForEach(HostHardwareProfile.memoryOptionsMB, id: \.self) { mb in
                             let gb = Double(mb) / 1024.0
                             let label = (mb == HostHardwareProfile.recommendedMemoryMB)
-                                ? String(format: "%.0f GB (%d MB) - 현재 Mac 권장", gb, mb)
+                                ? String(format: String(localized: "%.0f GB (%d MB) - 현재 Mac 권장"), gb, mb)
                                 : String(format: "%.0f GB (%d MB)", gb, mb)
                             Text(label).tag(mb)
                         }
@@ -808,7 +808,7 @@ struct VMDetailView: View {
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(ObsidianTheme.glassBorder, lineWidth: 1))
             
             ScrollView {
-                Text(backend.vmLogs[vm.id] ?? "실행 로그 대기 중...")
+                Text(backend.vmLogs[vm.id] ?? String(localized: "실행 로그 대기 중..."))
                     .font(.system(.caption, design: .monospaced))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)

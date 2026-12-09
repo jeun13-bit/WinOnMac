@@ -7,7 +7,7 @@ class QEMUBackendService: ObservableObject {
     
     @Published var isQemuInstalled: Bool = false
     @Published var isSwtpmInstalled: Bool = false
-    @Published var qemuVersion: String = "확인 중..."
+    @Published var qemuVersion: String = String(localized: "확인 중...")
     @Published var runningProcesses: [UUID: Process] = [:]
     @Published var tpmProcesses: [UUID: Process] = [:]
     @Published var vmStatuses: [UUID: VMStatus] = [:]
@@ -27,7 +27,10 @@ class QEMUBackendService: ObservableObject {
     
     init() {
         let home = FileManager.default.homeDirectoryForCurrentUser
-        let base = home.appendingPathComponent("WinOnMac VMs", isDirectory: true)
+        // WINONMAC_HOME lets a test build run against a scratch folder instead of the real VMs
+        let override = ProcessInfo.processInfo.environment["WINONMAC_HOME"].flatMap { $0.isEmpty ? nil : $0 }
+        let base = override.map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? home.appendingPathComponent("WinOnMac VMs", isDirectory: true)
         self.baseStorageDir = base
         
         let diag = DiagnosticsService(baseDir: base)
@@ -159,14 +162,14 @@ class QEMUBackendService: ObservableObject {
                 task.waitUntilExit()
                 let data = pipe.fileHandleForReading.readDataToEndOfFile()
                 if let out = String(data: data, encoding: .utf8)?.components(separatedBy: .newlines).first {
-                    qemuVersion = out.replacingOccurrences(of: "QEMU emulator version", with: "가상화 엔진")
+                    qemuVersion = out.replacingOccurrences(of: "QEMU emulator version", with: String(localized: "가상화 엔진"))
                 }
             } catch {
-                qemuVersion = "가상화 엔진 설치됨"
+                qemuVersion = String(localized: "가상화 엔진 설치됨")
             }
         } else {
             isQemuInstalled = false
-            qemuVersion = "미설치 (Homebrew로 원클릭 설치 가능)"
+            qemuVersion = String(localized: "미설치 (Homebrew로 원클릭 설치 가능)")
         }
         isSwtpmInstalled = (findExecutable("swtpm") != nil)
     }
@@ -175,7 +178,7 @@ class QEMUBackendService: ObservableObject {
         guard !isInstallingEngine else { return }
         let brewPath = findExecutable("brew") ?? (HostHardwareProfile.isAppleSilicon ? "/opt/homebrew/bin/brew" : "/usr/local/bin/brew")
         guard FileManager.default.isExecutableFile(atPath: brewPath) else {
-            engineInstallLog = "Homebrew가 설치되어 있지 않아 터미널(Terminal)을 통해 Homebrew 및 QEMU 엔진 설치 창을 열었습니다. 터미널에서 Mac 암호를 입력하면 설치가 완료됩니다."
+            engineInstallLog = String(localized: "Homebrew가 설치되어 있지 않아 터미널(Terminal)을 통해 Homebrew 및 QEMU 엔진 설치 창을 열었습니다. 터미널에서 Mac 암호를 입력하면 설치가 완료됩니다.")
             let cmd = #"/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" && (/opt/homebrew/bin/brew install qemu swtpm || /usr/local/bin/brew install qemu swtpm)"#
             let script = "tell application \"Terminal\"\nactivate\ndo script \(String(reflecting: cmd))\nend tell"
             let proc = Process()
@@ -186,7 +189,7 @@ class QEMUBackendService: ObservableObject {
         }
         
         isInstallingEngine = true
-        engineInstallLog = "Homebrew를 통해 QEMU 하이퍼바이저 및 TPM 2.0(swtpm) 엔진 자동 설치를 시작합니다...\n"
+        engineInstallLog = String(localized: "Homebrew를 통해 QEMU 하이퍼바이저 및 TPM 2.0(swtpm) 엔진 자동 설치를 시작합니다...") + "\n"
         diagnostics.record(vm: nil, component: "Engine-Installer", severity: .info, message: "QEMU 및 swtpm 원클릭 자동 설치 시작")
         
         let service = self
@@ -231,10 +234,10 @@ class QEMUBackendService: ObservableObject {
                     service.isInstallingEngine = false
                     service.checkEnvironment()
                     if status == 0 {
-                        service.engineInstallLog += "\n✅ 설치 완료! 이제 바로 [Windows 시작] 버튼을 누르실 수 있습니다."
+                        service.engineInstallLog += "\n" + String(localized: "✅ 설치 완료! 이제 바로 [Windows 시작] 버튼을 누르실 수 있습니다.")
                         service.diagnostics.record(vm: nil, component: "Engine-Installer", severity: .info, message: "QEMU 및 swtpm 설치 완료")
                     } else {
-                        service.engineInstallLog += "\n⚠️ 설치 중 오류 발생 (종료 코드: \(status))"
+                        service.engineInstallLog += "\n" + String(localized: "⚠️ 설치 중 오류 발생 (종료 코드: \(status))")
                         service.diagnostics.record(vm: nil, component: "Engine-Installer", severity: .error, message: "QEMU 자동 설치 실패 (코드: \(status))")
                     }
                 }
@@ -242,7 +245,7 @@ class QEMUBackendService: ObservableObject {
                 let errDesc = error.localizedDescription
                 await MainActor.run {
                     service.isInstallingEngine = false
-                    service.engineInstallLog += "\n오류: \(errDesc)"
+                    service.engineInstallLog += "\n" + String(localized: "오류: \(errDesc)")
                 }
             }
         }
@@ -699,7 +702,7 @@ class QEMUBackendService: ObservableObject {
             let autoVirtioPath = (config.vmDirectoryPath as NSString).appendingPathComponent("virtio-win.iso")
             if !FileManager.default.fileExists(atPath: autoVirtioPath) {
                 appendLog(for: config.id, "VirtIO 드라이버 ISO 자동 다운로드 중...")
-                guestBridge.lastGuestStatusMessage = "Windows 드라이버를 내려받고 있습니다... (처음 한 번만)"
+                guestBridge.lastGuestStatusMessage = String(localized: "Windows 드라이버를 내려받고 있습니다... (처음 한 번만)")
                 let ok = await Task.detached {
                     Self.downloadFile(
                         from: "https://github.com/utmapp/qemu/releases/download/v7.0.0-utm/spice-guest-tools-0.164.4.iso",
@@ -740,6 +743,8 @@ class QEMUBackendService: ObservableObject {
         let dims = config.displayDimensions
         env["WINONMAC_TARGET_WIDTH"] = "\(dims.width)"
         env["WINONMAC_TARGET_HEIGHT"] = "\(dims.height)"
+        // The injected titlebar bridge follows the language this app is actually showing
+        env["WINONMAC_LANG"] = Bundle.main.preferredLocalizations.first ?? "ko"
         qemuProc.environment = env
         
         let outPipe = Pipe()
@@ -856,7 +861,7 @@ class QEMUBackendService: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 90) { [weak self] in
             guard let self = self, self.shuttingDownVMs.contains(vmID) else { return }
             self.appendLog(for: vmID, "Windows가 90초 안에 종료되지 않았습니다. 저장하지 않은 작업이 있는지 확인하거나 [강제 종료]를 사용하세요.")
-            self.guestBridge.lastGuestStatusMessage = "Windows가 아직 종료 중입니다. 응답이 없으면 [강제 종료]를 사용하세요."
+            self.guestBridge.lastGuestStatusMessage = String(localized: "Windows가 아직 종료 중입니다. 응답이 없으면 [강제 종료]를 사용하세요.")
         }
     }
     
@@ -868,7 +873,7 @@ class QEMUBackendService: ObservableObject {
         configuredMemoryByVM[config.id] = config.memoryMB
         vmStatuses[config.id] = .paused
         appendLog(for: config.id, "⏸ 가상머신 일시정지: CPU 동결(0%) 및 창 숨김")
-        guestBridge.lastGuestStatusMessage = "⏸ Windows를 일시정지했습니다. CPU 사용이 0%가 되어 Mac이 가벼워지고 배터리가 오래갑니다. [재개]를 누르면 바로 이어집니다."
+        guestBridge.lastGuestStatusMessage = String(localized: "⏸ Windows를 일시정지했습니다. CPU 사용이 0%가 되어 Mac이 가벼워지고 배터리가 오래갑니다. [재개]를 누르면 바로 이어집니다.")
         
         hideQemuWindow()
         DistributedNotificationCenter.default().postNotificationName(
@@ -900,7 +905,7 @@ class QEMUBackendService: ObservableObject {
         configuredMemoryByVM[config.id] = config.memoryMB
         vmStatuses[config.id] = .running
         appendLog(for: config.id, "▶ 가상머신 재개: CPU 재가동 및 창 다시 열기 완료")
-        guestBridge.lastGuestStatusMessage = "▶ Windows 창이 다시 열리며 일시정지 상태에서 즉시 복귀했습니다!"
+        guestBridge.lastGuestStatusMessage = String(localized: "▶ Windows 창이 다시 열리며 일시정지 상태에서 즉시 복귀했습니다!")
         
         if let pid = findRunningQemuPID(for: config.id) {
             setpriority(PRIO_DARWIN_PROCESS, id_t(pid), 0)
@@ -926,7 +931,7 @@ class QEMUBackendService: ObservableObject {
         for (vmID, status) in vmStatuses where status == .running {
             let qmpSock = "/tmp/winonmac-\(vmID.uuidString.prefix(8))-qmp.sock"
             vmStatuses[vmID] = .paused
-            guestBridge.lastGuestStatusMessage = "⏸ Windows를 일시정지했습니다. CPU 사용이 0%가 되어 Mac이 가벼워지고 배터리가 오래갑니다. [재개]를 누르면 바로 이어집니다."
+            guestBridge.lastGuestStatusMessage = String(localized: "⏸ Windows를 일시정지했습니다. CPU 사용이 0%가 되어 Mac이 가벼워지고 배터리가 오래갑니다. [재개]를 누르면 바로 이어집니다.")
             hideQemuWindow()
             DistributedNotificationCenter.default().postNotificationName(
                 NSNotification.Name("com.jjshim.WinOnMac.WindowCommand"),
@@ -953,7 +958,7 @@ class QEMUBackendService: ObservableObject {
         for (vmID, status) in vmStatuses where status == .paused || status == .running {
             let qmpSock = "/tmp/winonmac-\(vmID.uuidString.prefix(8))-qmp.sock"
             vmStatuses[vmID] = .running
-            guestBridge.lastGuestStatusMessage = "▶ Windows 창이 다시 열리며 일시정지 상태에서 즉시 복귀했습니다!"
+            guestBridge.lastGuestStatusMessage = String(localized: "▶ Windows 창이 다시 열리며 일시정지 상태에서 즉시 복귀했습니다!")
             if let pid = findRunningQemuPID(for: vmID) {
                 setpriority(PRIO_DARWIN_PROCESS, id_t(pid), 0)
             }
@@ -1118,11 +1123,11 @@ class QEMUBackendService: ObservableObject {
     
     func compactVirtualDisk(for config: VMConfig, completion: @escaping @MainActor @Sendable (String) -> Void) {
         guard runningProcesses[config.id] == nil else {
-            completion("가상머신이 꺼져 있을 때만 디스크 압축 최적화를 실행할 수 있습니다.")
+            completion(String(localized: "가상머신이 꺼져 있을 때만 디스크 압축 최적화를 실행할 수 있습니다."))
             return
         }
         guard let qemuImg = findExecutable("qemu-img") else {
-            completion("qemu-img 실행 파일을 찾을 수 없습니다.")
+            completion(String(localized: "qemu-img 실행 파일을 찾을 수 없습니다."))
             return
         }
         let diskPath = config.diskImagePath
@@ -1151,18 +1156,18 @@ class QEMUBackendService: ObservableObject {
                     let bGB = Double(beforeBytes) / (1024*1024*1024)
                     let aGB = Double(afterBytes) / (1024*1024*1024)
                     await MainActor.run {
-                        completion(String(format: "디스크 다이어트 완료! (%.1f GB → %.1f GB)", bGB, aGB))
+                        completion(String(format: String(localized: "디스크 다이어트 완료! (%.1f GB → %.1f GB)"), bGB, aGB))
                     }
                 } else {
                     try? FileManager.default.removeItem(atPath: tempPath)
                     await MainActor.run {
-                        completion("디스크 압축 중 오류가 발생했습니다.")
+                        completion(String(localized: "디스크 압축 중 오류가 발생했습니다."))
                     }
                 }
             } catch {
                 let errDesc = error.localizedDescription
                 await MainActor.run {
-                    completion("오류: \(errDesc)")
+                    completion(String(localized: "오류: \(errDesc)"))
                 }
             }
         }
@@ -1183,11 +1188,11 @@ class QEMUBackendService: ObservableObject {
         guard FileManager.default.fileExists(atPath: path),
               let attrs = try? FileManager.default.attributesOfItem(atPath: path),
               let modDate = attrs[.modificationDate] as? Date else {
-            return "Windows를 끈 상태에서 저장하면 문제가 생겼을 때 이 시점으로 되돌릴 수 있습니다"
+            return String(localized: "Windows를 끈 상태에서 저장하면 문제가 생겼을 때 이 시점으로 되돌릴 수 있습니다")
         }
         let df = DateFormatter()
         df.dateFormat = "yyyy-MM-dd HH:mm"
-        return "\(df.string(from: modDate)) 저장됨 · 저장 칸은 1개이며 새로 저장하면 덮어씁니다"
+        return String(localized: "\(df.string(from: modDate)) 저장됨 · 저장 칸은 1개이며 새로 저장하면 덮어씁니다")
     }
     
     /// Snapshots and restores copy the raw disk files, which is only consistent while QEMU is not running.
@@ -1223,7 +1228,7 @@ class QEMUBackendService: ObservableObject {
     
     func createAPFSSnapshot(for config: VMConfig, completion: @escaping @MainActor @Sendable (String) -> Void) {
         guard isVMOff(config) else {
-            completion("스냅샷은 Windows를 종료한 뒤에 저장할 수 있습니다. 켜진 상태에서는 디스크 내용이 완전히 기록되지 않아 복원 시 문제가 생길 수 있습니다.")
+            completion(String(localized: "스냅샷은 Windows를 종료한 뒤에 저장할 수 있습니다. 켜진 상태에서는 디스크 내용이 완전히 기록되지 않아 복원 시 문제가 생길 수 있습니다."))
             return
         }
         let srcDisk = config.diskImagePath
@@ -1244,7 +1249,7 @@ class QEMUBackendService: ObservableObject {
             }
             let failureMessage = failure
             await MainActor.run {
-                let msg = failureMessage.map { "스냅샷 저장 실패: \($0)" } ?? "스냅샷을 저장했습니다. 언제든 이 시점으로 되돌릴 수 있습니다."
+                let msg = failureMessage.map { String(localized: "스냅샷 저장 실패: \($0)") } ?? String(localized: "스냅샷을 저장했습니다. 언제든 이 시점으로 되돌릴 수 있습니다.")
                 service.guestBridge.lastGuestStatusMessage = msg
                 service.diagnostics.record(vm: config, component: "Snapshot", severity: failureMessage == nil ? .info : .error, message: msg)
                 completion(msg)
@@ -1259,11 +1264,11 @@ class QEMUBackendService: ObservableObject {
         let dstNvram = config.nvramPath
         
         guard FileManager.default.fileExists(atPath: srcSnap) else {
-            completion("저장된 스냅샷이 없습니다. 먼저 [지금 저장]을 눌러 주세요.")
+            completion(String(localized: "저장된 스냅샷이 없습니다. 먼저 [지금 저장]을 눌러 주세요."))
             return
         }
         guard isVMOff(config) else {
-            completion("복원은 Windows를 종료한 뒤에 할 수 있습니다.")
+            completion(String(localized: "복원은 Windows를 종료한 뒤에 할 수 있습니다."))
             return
         }
         let service = self
@@ -1280,7 +1285,7 @@ class QEMUBackendService: ObservableObject {
             }
             let failureMessage = failure
             await MainActor.run {
-                let msg = failureMessage.map { "복원 실패 (현재 디스크는 그대로입니다): \($0)" } ?? "스냅샷 시점으로 Windows 디스크를 복원했습니다."
+                let msg = failureMessage.map { String(localized: "복원 실패 (현재 디스크는 그대로입니다): \($0)") } ?? String(localized: "스냅샷 시점으로 Windows 디스크를 복원했습니다.")
                 service.guestBridge.lastGuestStatusMessage = msg
                 service.diagnostics.record(vm: config, component: "Snapshot", severity: failureMessage == nil ? .info : .error, message: msg)
                 completion(msg)
