@@ -56,7 +56,7 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" <<EOF
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key>
-    <string>ko</string>
+    <string>en</string>
     <key>CFBundleLocalizations</key>
     <array>
         <string>ko</string>

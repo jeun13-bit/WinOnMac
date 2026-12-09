@@ -174,6 +174,14 @@ struct ContentView: View {
 struct WinOnMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     
+    init() {
+        // English unless the user picked a language in Settings (stored per app). Set before any text loads.
+        let appDomain = UserDefaults.standard.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "") ?? [:]
+        if appDomain["AppleLanguages"] == nil {
+            UserDefaults.standard.set(["en", "ko"], forKey: "AppleLanguages")
+        }
+    }
+    
     var body: some Scene {
         WindowGroup("WinOnMac") {
             ContentView()
