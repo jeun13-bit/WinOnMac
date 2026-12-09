@@ -212,7 +212,7 @@ static BOOL winOnMac_windowShouldClose(id self, SEL _cmd, id sender) {
     dispatch_async(dispatch_get_main_queue(), ^{
         self.isPaused = YES;
         if (self.pauseResumeButton) {
-            [self.pauseResumeButton setTitle:WOMText(@"▶ 재개", @"▶ Resume")];
+            [self.pauseResumeButton setTitle:WOMText(@"재개", @"Resume")];
         }
         malloc_zone_pressure_relief(NULL, 0);
         setpriority(PRIO_DARWIN_PROCESS, 0, PRIO_DARWIN_BG);
@@ -224,7 +224,7 @@ static BOOL winOnMac_windowShouldClose(id self, SEL _cmd, id sender) {
     dispatch_async(dispatch_get_main_queue(), ^{
         self.isPaused = NO;
         if (self.pauseResumeButton) {
-            [self.pauseResumeButton setTitle:WOMText(@"⏸ 절전", @"⏸ Pause")];
+            [self.pauseResumeButton setTitle:WOMText(@"절전", @"Pause")];
         }
         setpriority(PRIO_DARWIN_PROCESS, 0, 0);
         [NSApp unhideWithoutActivation];
@@ -268,44 +268,34 @@ static BOOL winOnMac_windowShouldClose(id self, SEL _cmd, id sender) {
     }
     objc_setAssociatedObject(win, &kAttachedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     
-    NSView *barView = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 380, 26)];
-    
-    NSButton *btn100 = [NSButton buttonWithTitle:WOMText(@"100% 창모드", @"100% Size") target:self action:@selector(restoreWindow100)];
-    btn100.bezelStyle = NSBezelStyleAccessoryBarAction;
-    btn100.font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
-    
-    NSButton *btnFull = [NSButton buttonWithTitle:WOMText(@"전체화면", @"Full Screen") target:self action:@selector(toggleFullscreen)];
-    btnFull.bezelStyle = NSBezelStyleAccessoryBarAction;
-    btnFull.font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
-    
-    NSButton *btnPause = [NSButton buttonWithTitle:WOMText(@"⏸ 절전", @"⏸ Pause") target:self action:@selector(togglePauseFromTitlebar)];
-    btnPause.bezelStyle = NSBezelStyleAccessoryBarAction;
-    btnPause.font = [NSFont systemFontOfSize:11 weight:NSFontWeightSemibold];
+    // Plain text buttons in one stack: same font, same height, centred on the title bar, no emoji
+    // or bezels of different widths that made the row look uneven
+    NSButton *(^textButton)(NSString *, SEL) = ^NSButton *(NSString *title, SEL action) {
+        NSButton *btn = [NSButton buttonWithTitle:title target:self action:action];
+        btn.bordered = NO;
+        btn.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
+        btn.contentTintColor = [NSColor secondaryLabelColor];
+        [btn setContentHuggingPriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
+        return btn;
+    };
+    NSButton *btn100 = textButton(WOMText(@"100%", @"100%"), @selector(restoreWindow100));
+    btn100.toolTip = WOMText(@"100% 창모드", @"100% window size");
+    NSButton *btnFull = textButton(WOMText(@"전체화면", @"Full Screen"), @selector(toggleFullscreen));
+    btnFull.toolTip = WOMText(@"전체화면 켜기/끄기 (⌃⌘F)", @"Toggle full screen (⌃⌘F)");
+    NSButton *btnPause = textButton(WOMText(@"절전", @"Pause"), @selector(togglePauseFromTitlebar));
+    btnPause.toolTip = WOMText(@"Windows 일시정지 (CPU 0%)", @"Pause Windows (0% CPU)");
     self.pauseResumeButton = btnPause;
-    
-    NSButton *btnDiet = [NSButton buttonWithTitle:WOMText(@"⚡ 다이어트", @"⚡ Slim Down") target:self action:@selector(triggerTurboDiet)];
-    btnDiet.bezelStyle = NSBezelStyleAccessoryBarAction;
-    btnDiet.font = [NSFont systemFontOfSize:11 weight:NSFontWeightSemibold];
-    
-    NSButton *btnShare = [NSButton buttonWithTitle:WOMText(@"📂 공유폴더", @"📂 Shared") target:self action:@selector(openSharedFolder)];
-    btnShare.bezelStyle = NSBezelStyleAccessoryBarAction;
-    btnShare.font = [NSFont systemFontOfSize:11 weight:NSFontWeightMedium];
-    
-    CGFloat x = 4;
-    for (NSButton *b in @[btn100, btnFull, btnPause, btnDiet, btnShare]) {
-        [b sizeToFit];
-        CGFloat w = MAX(b.frame.size.width, 56);
-        // The pause button flips between two titles; keep room for the longer one
-        if (b == btnPause) w = MAX(w, 64);
-        b.frame = NSMakeRect(x, 2, w, 22);
-        x += w + 4;
-    }
-    barView.frame = NSMakeRect(0, 0, x + 10, 26);
-    [barView addSubview:btn100];
-    [barView addSubview:btnFull];
-    [barView addSubview:btnPause];
-    [barView addSubview:btnDiet];
-    [barView addSubview:btnShare];
+    NSButton *btnDiet = textButton(WOMText(@"다이어트", @"Slim Down"), @selector(triggerTurboDiet));
+    btnDiet.toolTip = WOMText(@"Windows 메모리·프로세스 정리", @"Free up Windows memory and processes");
+    NSButton *btnShare = textButton(WOMText(@"공유 폴더", @"Shared Folder"), @selector(openSharedFolder));
+
+    NSStackView *barView = [NSStackView stackViewWithViews:@[btn100, btnFull, btnPause, btnDiet, btnShare]];
+    barView.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    barView.alignment = NSLayoutAttributeCenterY;
+    barView.spacing = 16;
+    barView.edgeInsets = NSEdgeInsetsMake(0, 8, 0, 14);
+    [barView layoutSubtreeIfNeeded];
+    barView.frame = NSMakeRect(0, 0, barView.fittingSize.width, 28);
     
     NSTitlebarAccessoryViewController *acc = [[NSTitlebarAccessoryViewController alloc] init];
     acc.view = barView;
