@@ -645,6 +645,16 @@
         }
       }
     },
+    "Windows 전환 · 추가": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch or Add Windows"
+          }
+        }
+      }
+    },
     "Windows 종료 중...": {
       "localizations": {
         "en": {
@@ -1021,6 +1031,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Virtual Machines"
+          }
+        }
+      }
+    },
+    "가상머신 목록 보기": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show Virtual Machine List"
+          }
+        }
+      }
+    },
+    "가상머신 목록 숨기기": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide Virtual Machine List"
           }
         }
       }
@@ -2087,6 +2117,16 @@
         }
       }
     },
+    "오른쪽 위 메뉴에서 가상머신을 고르거나 '새 Windows 추가'를 눌러 시작하세요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pick a virtual machine from the menu at the top right, or choose 'Add New Windows' to get started."
+          }
+        }
+      }
+    },
     "완료": {
       "localizations": {
         "en": {
@@ -2103,16 +2143,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Clear Finished Items"
-          }
-        }
-      }
-    },
-    "왼쪽 사이드바에서 가상머신을 선택하거나 '새 Windows 추가' 버튼을 눌러 시작하세요.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Select a virtual machine in the sidebar, or click 'Add Windows' to get started."
           }
         }
       }

@@ -6,6 +6,9 @@ struct ContentView: View {
     @StateObject private var store: VMStore
     @State private var showCreateWizard = false
     @State private var pendingDeleteID: UUID?
+    /// Most people run a single Windows, so the VM list starts hidden; it stays one click away
+    @State private var columnVisibility: NavigationSplitViewVisibility = .detailOnly
+    @State private var didSetInitialColumns = false
 
     init() {
         let b = QEMUBackendService.shared
@@ -14,7 +17,7 @@ struct ContentView: View {
     }
     
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             VStack(spacing: 0) {
                 List(selection: $store.selectedVMID) {
                     Section("가상머신") {
@@ -75,9 +78,19 @@ struct ContentView: View {
                 ContentUnavailableView(
                     String(localized: "선택된 Windows 가상머신이 없습니다"),
                     systemImage: "desktopcomputer",
-                    description: Text("왼쪽 사이드바에서 가상머신을 선택하거나 '새 Windows 추가' 버튼을 눌러 시작하세요.")
+                    description: Text("오른쪽 위 메뉴에서 가상머신을 고르거나 '새 Windows 추가'를 눌러 시작하세요.")
                 )
             }
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                vmSwitcherMenu
+            }
+        }
+        .onAppear {
+            guard !didSetInitialColumns else { return }
+            didSetInitialColumns = true
+            columnVisibility = store.vms.count > 1 ? .all : .detailOnly
         }
         .sheet(isPresented: $showCreateWizard) {
             CreateVMWizardView(store: store)
@@ -95,6 +108,35 @@ struct ContentView: View {
         } message: {
             Text("Windows 디스크, 스냅샷, 공유 폴더를 포함한 가상머신 폴더 전체가 삭제되며 되돌릴 수 없습니다.")
         }
+    }
+    
+    /// Top-right menu: switch between Windows installs or add one without opening the sidebar
+    private var vmSwitcherMenu: some View {
+        Menu {
+            if !store.vms.isEmpty {
+                Picker(String(localized: "가상머신"), selection: $store.selectedVMID) {
+                    ForEach(store.vms) { vm in
+                        Text(vm.name).tag(Optional(vm.id))
+                    }
+                }
+                .pickerStyle(.inline)
+                Divider()
+            }
+            Button {
+                showCreateWizard = true
+            } label: {
+                Label("새 Windows 추가", systemImage: "plus")
+            }
+            Button {
+                withAnimation { columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly }
+            } label: {
+                Label(columnVisibility == .detailOnly ? String(localized: "가상머신 목록 보기") : String(localized: "가상머신 목록 숨기기"),
+                      systemImage: "sidebar.left")
+            }
+        } label: {
+            Label(String(localized: "가상머신"), systemImage: "square.stack")
+        }
+        .help(String(localized: "Windows 전환 · 추가"))
     }
     
     private func vmSidebarRow(for vm: VMConfig) -> some View {
