@@ -56,6 +56,16 @@
         }
       }
     },
+    "'%@' 폴더가 %lldMB를 넘어 이번 부팅에서는 Windows에 보이지 않습니다. 큰 파일을 폴더 밖으로 옮겨 주세요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The '%@' folder is over %lldMB, so Windows won't see it this boot. Move the large files out of the folder."
+          }
+        }
+      }
+    },
     "100% 창모드": {
       "localizations": {
         "en": {
@@ -535,12 +545,32 @@
         }
       }
     },
+    "Windows 도우미가 연결되지 않았습니다. Windows가 다 켜지면 자동으로 전송됩니다. 계속 이 상태라면 MAC SHARED 드라이브의 1_Click_Install_Network_And_Display.bat을 실행해 주세요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Windows helper isn't connected. Transfers start automatically once Windows finishes starting. If this doesn't change, run 1_Click_Install_Network_And_Display.bat from the MAC SHARED drive."
+          }
+        }
+      }
+    },
     "Windows 도우미가 연결되지 않았습니다. Windows의 MAC SHARED 드라이브에서 1_Click_Install_Network_And_Display.bat을 한 번 실행해 주세요. 연결되면 2분 안에 자동으로 실행됩니다.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "The Windows helper isn't connected. In Windows, run 1_Click_Install_Network_And_Display.bat once from the MAC SHARED drive. Once it connects, the command runs automatically within 2 minutes."
+          }
+        }
+      }
+    },
+    "Windows 도우미가 예전 버전이라 파일을 받지 못합니다. Windows의 MAC SHARED 드라이브에서 1_Click_Install_Network_And_Display.bat을 한 번 실행해 주세요. 업데이트되면 바로 전송이 시작됩니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Windows helper is out of date and can't receive files. Run 1_Click_Install_Network_And_Display.bat once from the MAC SHARED drive in Windows. Transfers start automatically after the update."
           }
         }
       }
@@ -561,6 +591,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "The entire virtual machine folder, including the Windows disk, snapshots, and shared folder, will be deleted. This cannot be undone."
+          }
+        }
+      }
+    },
+    "Windows 바탕화면에 저장합니다 · 이 창이나 Windows 화면에 끌어다 놓아도 됩니다": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saves to the Windows desktop · You can also drop files on this window or the Windows screen"
           }
         }
       }
@@ -681,6 +721,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "Windows is still shutting down. If it stops responding, use [Force Stop]."
+          }
+        }
+      }
+    },
+    "Windows가 켜져 있을 때 사용할 수 있습니다": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Available while Windows is running"
+          }
+        }
+      }
+    },
+    "Windows가 켜져 있을 때 파일을 끌어다 놓으면 Windows 바탕화면으로 보냅니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drop files here while Windows is running to send them to the Windows desktop."
+          }
+        }
+      }
+    },
+    "Windows로 보내기": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send to Windows"
+          }
+        }
+      }
+    },
+    "Windows로 보내는 파일": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files Sent to Windows"
+          }
+        }
+      }
+    },
+    "Windows로 파일 보내기": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send Files to Windows"
           }
         }
       }
@@ -1165,6 +1255,16 @@
         }
       }
     },
+    "공유 폴더에 파일이 너무 많아(약 %lldMB, 최대 %lldMB) 이번에는 MAC SHARED 드라이브 없이 Windows를 켭니다. 큰 파일을 폴더 밖으로 옮기면 다음 부팅부터 다시 보입니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The shared folder has too many files (about %lldMB, limit %lldMB), so Windows starts this time without the MAC SHARED drive. Move the large files out of the folder and they will show up again from the next boot."
+          }
+        }
+      }
+    },
     "권장 용량(%lldMB)으로 자동 조정": {
       "localizations": {
         "en": {
@@ -1255,12 +1355,42 @@
         }
       }
     },
+    "대기 중 · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting · %@"
+          }
+        }
+      }
+    },
     "대체 포트로 자동 변경": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Switch to Free Ports"
+          }
+        }
+      }
+    },
+    "도우미 업데이트 필요 · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Helper update needed · %@"
+          }
+        }
+      }
+    },
+    "도우미 연결 대기 · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for helper · %@"
           }
         }
       }
@@ -1327,6 +1457,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reclaim Disk Space"
+          }
+        }
+      }
+    },
+    "디스크는 복원했지만 펌웨어 설정(NVRAM) 복원에 실패했습니다: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The disk was restored, but restoring the firmware settings (NVRAM) failed: %@"
           }
         }
       }
@@ -1401,6 +1541,16 @@
         }
       }
     },
+    "바탕화면에 저장됨": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved to Desktop"
+          }
+        }
+      }
+    },
     "복원": {
       "localizations": {
         "en": {
@@ -1417,6 +1567,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Restore failed (the current disk wasn't changed): %@"
+          }
+        }
+      }
+    },
+    "복원 실패: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore failed: %@"
           }
         }
       }
@@ -1457,6 +1617,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Shut down Windows before restoring."
+          }
+        }
+      }
+    },
+    "복원은 Windows를 종료한 뒤에 할 수 있습니다. 다른 디스크 작업이 진행 중이면 끝난 뒤 다시 시도해 주세요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore is only available after Windows is shut down. If another disk operation is running, try again when it finishes."
           }
         }
       }
@@ -1677,6 +1847,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Couldn't save the snapshot: %@"
+          }
+        }
+      }
+    },
+    "스냅샷·복원·디스크 정리가 끝난 뒤에 Windows를 켤 수 있습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows can start once the snapshot, restore, or disk cleanup finishes."
           }
         }
       }
@@ -1917,6 +2097,16 @@
         }
       }
     },
+    "완료 항목 지우기": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Finished Items"
+          }
+        }
+      }
+    },
     "왼쪽 사이드바에서 가상머신을 선택하거나 '새 Windows 추가' 버튼을 눌러 시작하세요.": {
       "localizations": {
         "en": {
@@ -1993,6 +2183,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Resume"
+          }
+        }
+      }
+    },
+    "저장 중...": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving..."
           }
         }
       }
@@ -2355,6 +2555,16 @@
           "stringUnit": {
             "state": "new",
             "value": "현재 Mac 사양(%1$lld코어 · %2$lldGB RAM)에 맞춰 최적의 설정이 자동 선택되었습니다."
+          }
+        }
+      }
+    },
+    "현재 디스크는 그대로입니다. %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The current disk is unchanged. %@"
           }
         }
       }

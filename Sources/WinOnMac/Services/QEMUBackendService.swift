@@ -302,7 +302,7 @@ class QEMUBackendService: ObservableObject {
         
         if !fm.fileExists(atPath: config.diskImagePath) {
             guard let qemuImg = findExecutable("qemu-img") else {
-                let errStr = "qemu-img 실행 파일을 찾을 수 없습니다."
+                let errStr = String(localized: "qemu-img 실행 파일을 찾을 수 없습니다.")
                 diagnostics.record(vm: config, component: "Disk", severity: .error, message: errStr)
                 throw NSError(domain: "WinOnMac", code: 1, userInfo: [NSLocalizedDescriptionKey: errStr])
             }
@@ -537,7 +537,7 @@ class QEMUBackendService: ObservableObject {
     private func shareFitsOrReport(_ path: String, config: VMConfig) -> Bool {
         let usageMB = Self.sharedFolderUsageMB(path: path)
         guard usageMB > Self.sharedFolderLimitMB else { return true }
-        let msg = "공유 폴더에 파일이 너무 많아(약 \(usageMB)MB, 최대 \(Self.sharedFolderLimitMB)MB) 이번에는 MAC SHARED 드라이브 없이 Windows를 켭니다. 큰 파일을 폴더 밖으로 옮기면 다음 부팅부터 다시 보입니다."
+        let msg = String(localized: "공유 폴더에 파일이 너무 많아(약 \(usageMB)MB, 최대 \(Self.sharedFolderLimitMB)MB) 이번에는 MAC SHARED 드라이브 없이 Windows를 켭니다. 큰 파일을 폴더 밖으로 옮기면 다음 부팅부터 다시 보입니다.")
         guestBridge.lastGuestStatusMessage = msg
         appendLog(for: config.id, msg)
         diagnostics.record(vm: config, component: "Shared Folder", severity: .warning, message: msg)
@@ -676,7 +676,7 @@ class QEMUBackendService: ObservableObject {
         // Only from a fully stopped VM: startup kills leftover QEMU processes for this disk
         guard isVMOff(config), !shuttingDownVMs.contains(config.id) else { return }
         guard !busyDisks.contains(config.id) else {
-            guestBridge.lastGuestStatusMessage = "스냅샷·복원·디스크 정리가 끝난 뒤에 Windows를 켤 수 있습니다."
+            guestBridge.lastGuestStatusMessage = String(localized: "스냅샷·복원·디스크 정리가 끝난 뒤에 Windows를 켤 수 있습니다.")
             return
         }
         checkEnvironment()
@@ -1397,8 +1397,8 @@ class QEMUBackendService: ObservableObject {
                 }
             } catch {
                 failure = diskReplaced
-                    ? "디스크는 복원했지만 펌웨어 설정(NVRAM) 복원에 실패했습니다: \(error.localizedDescription)"
-                    : "현재 디스크는 그대로입니다. \(error.localizedDescription)"
+                    ? String(localized: "디스크는 복원했지만 펌웨어 설정(NVRAM) 복원에 실패했습니다: \(error.localizedDescription)")
+                    : String(localized: "현재 디스크는 그대로입니다. \(error.localizedDescription)")
             }
             let failureMessage = failure
             await MainActor.run {

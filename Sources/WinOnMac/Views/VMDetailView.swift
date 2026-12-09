@@ -97,7 +97,7 @@ struct VMDetailView: View {
         .dropDestination(for: URL.self) { dropped, _ in
             let urls = dropped.filter(\.isFileURL)
             guard isRunning, !urls.isEmpty else {
-                localStatusMessage = "Windows가 켜져 있을 때 파일을 끌어다 놓으면 Windows 바탕화면으로 보냅니다."
+                localStatusMessage = String(localized: "Windows가 켜져 있을 때 파일을 끌어다 놓으면 Windows 바탕화면으로 보냅니다.")
                 return false
             }
             backend.guestBridge.sendFilesToWindows(urls)
@@ -422,14 +422,14 @@ struct VMDetailView: View {
                 ActionTile(
                     icon: "arrow.up.doc.fill",
                     tint: .green,
-                    title: "Windows로 파일 보내기",
-                    subtitle: isRunning ? "Windows 바탕화면에 저장합니다 · 이 창에 끌어다 놓아도 됩니다 · 용량 제한 없음" : "Windows가 켜져 있을 때 사용할 수 있습니다",
+                    title: String(localized: "Windows로 파일 보내기"),
+                    subtitle: isRunning ? String(localized: "Windows 바탕화면에 저장합니다 · 이 창이나 Windows 화면에 끌어다 놓아도 됩니다") : String(localized: "Windows가 켜져 있을 때 사용할 수 있습니다"),
                     isEnabled: isRunning
                 ) {
                     let panel = NSOpenPanel()
                     panel.allowsMultipleSelection = true
                     panel.canChooseDirectories = false
-                    panel.prompt = "Windows로 보내기"
+                    panel.prompt = String(localized: "Windows로 보내기")
                     // begin (not runModal) keeps the app's timers and the guest bridge running while the panel is open
                     panel.begin { response in
                         if response == .OK, !panel.urls.isEmpty {
@@ -871,7 +871,7 @@ struct FileTransferList: View {
         if !bridge.transfers.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    SectionHeader(title: "Windows로 보내는 파일")
+                    SectionHeader(title: String(localized: "Windows로 보내는 파일"))
                     Spacer()
                     if bridge.transfers.contains(where: { $0.state != .waiting && $0.state != .sending }) {
                         Button("완료 항목 지우기") { bridge.clearFinishedTransfers() }
@@ -923,9 +923,9 @@ struct FileTransferList: View {
         switch bridge.helperState {
         case .ready: return nil
         case .needsUpdate:
-            return "Windows 도우미가 예전 버전이라 파일을 받지 못합니다. Windows의 MAC SHARED 드라이브에서 1_Click_Install_Network_And_Display.bat을 한 번 실행해 주세요. 업데이트되면 바로 전송이 시작됩니다."
+            return String(localized: "Windows 도우미가 예전 버전이라 파일을 받지 못합니다. Windows의 MAC SHARED 드라이브에서 1_Click_Install_Network_And_Display.bat을 한 번 실행해 주세요. 업데이트되면 바로 전송이 시작됩니다.")
         case .notConnected:
-            return "Windows 도우미가 연결되지 않았습니다. Windows가 다 켜지면 자동으로 전송됩니다. 계속 이 상태라면 MAC SHARED 드라이브의 1_Click_Install_Network_And_Display.bat을 실행해 주세요."
+            return String(localized: "Windows 도우미가 연결되지 않았습니다. Windows가 다 켜지면 자동으로 전송됩니다. 계속 이 상태라면 MAC SHARED 드라이브의 1_Click_Install_Network_And_Display.bat을 실행해 주세요.")
         }
     }
     
@@ -934,14 +934,14 @@ struct FileTransferList: View {
         switch t.state {
         case .waiting:
             switch bridge.helperState {
-            case .needsUpdate: return "도우미 업데이트 필요 · \(total)"
-            case .notConnected: return "도우미 연결 대기 · \(total)"
-            case .ready: return "대기 중 · \(total)"
+            case .needsUpdate: return String(localized: "도우미 업데이트 필요 · \(total)")
+            case .notConnected: return String(localized: "도우미 연결 대기 · \(total)")
+            case .ready: return String(localized: "대기 중 · \(total)")
             }
         case .sending:
             let sent = ByteCountFormatter.string(fromByteCount: t.sent, countStyle: .file)
-            return t.sent >= t.size && t.size > 0 ? "저장 중..." : "\(sent) / \(total)"
-        case .done: return "바탕화면에 저장됨"
+            return t.sent >= t.size && t.size > 0 ? String(localized: "저장 중...") : "\(sent) / \(total)"
+        case .done: return String(localized: "바탕화면에 저장됨")
         case .failed(let why): return why
         }
     }
