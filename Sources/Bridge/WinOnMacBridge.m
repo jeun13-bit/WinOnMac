@@ -316,6 +316,15 @@ static BOOL winOnMac_windowShouldClose(id self, SEL _cmd, id sender) {
     barView.edgeInsets = NSEdgeInsetsMake(0, 8, 0, 14);
     [barView layoutSubtreeIfNeeded];
     barView.frame = NSMakeRect(0, 0, barView.fittingSize.width, 28);
+    // Never narrower than the title-bar buttons plus the window buttons on the left; otherwise the
+    // row slides over the red/yellow/green buttons (QEMU opens a tiny window before Windows sets a mode)
+    CGFloat minContentWidth = barView.frame.size.width + 90;
+    win.contentMinSize = NSMakeSize(minContentWidth, round(minContentWidth * 9.0 / 16.0));
+    if (win.contentLayoutRect.size.width < minContentWidth) {
+        NSSize current = win.contentLayoutRect.size;
+        CGFloat scale = minContentWidth / MAX(current.width, 1);
+        [win setContentSize:NSMakeSize(minContentWidth, round(current.height * scale))];
+    }
     
     NSTitlebarAccessoryViewController *acc = [[NSTitlebarAccessoryViewController alloc] init];
     acc.view = barView;
