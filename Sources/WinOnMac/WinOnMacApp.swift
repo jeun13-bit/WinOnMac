@@ -136,7 +136,6 @@ struct ContentView: View {
         } label: {
             Label(String(localized: "가상머신"), systemImage: "square.stack")
         }
-        .labelStyle(.titleOnly)
         .help(String(localized: "Windows 전환 · 추가"))
     }
     
