@@ -213,6 +213,7 @@ static BOOL winOnMac_windowShouldClose(id self, SEL _cmd, id sender) {
         self.isPaused = YES;
         if (self.pauseResumeButton) {
             [self.pauseResumeButton setTitle:WOMText(@"재개", @"Resume")];
+            self.pauseResumeButton.image = [NSImage imageWithSystemSymbolName:@"play.circle" accessibilityDescription:nil];
         }
         malloc_zone_pressure_relief(NULL, 0);
         setpriority(PRIO_DARWIN_PROCESS, 0, PRIO_DARWIN_BG);
@@ -225,6 +226,7 @@ static BOOL winOnMac_windowShouldClose(id self, SEL _cmd, id sender) {
         self.isPaused = NO;
         if (self.pauseResumeButton) {
             [self.pauseResumeButton setTitle:WOMText(@"절전", @"Pause")];
+            self.pauseResumeButton.image = [NSImage imageWithSystemSymbolName:@"pause.circle" accessibilityDescription:nil];
         }
         setpriority(PRIO_DARWIN_PROCESS, 0, 0);
         [NSApp unhideWithoutActivation];
@@ -273,6 +275,8 @@ static BOOL winOnMac_windowShouldClose(id self, SEL _cmd, id sender) {
     NSButton *(^textButton)(NSString *, SEL) = ^NSButton *(NSString *title, SEL action) {
         NSButton *btn = [NSButton buttonWithTitle:title target:self action:action];
         btn.bordered = NO;
+        btn.imagePosition = NSImageLeading;
+        btn.imageHugsTitle = YES;
         btn.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
         btn.contentTintColor = [NSColor secondaryLabelColor];
         [btn setContentHuggingPriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
@@ -288,6 +292,21 @@ static BOOL winOnMac_windowShouldClose(id self, SEL _cmd, id sender) {
     NSButton *btnDiet = textButton(WOMText(@"다이어트", @"Slim Down"), @selector(triggerTurboDiet));
     btnDiet.toolTip = WOMText(@"Windows 메모리·프로세스 정리", @"Free up Windows memory and processes");
     NSButton *btnShare = textButton(WOMText(@"공유 폴더", @"Shared Folder"), @selector(openSharedFolder));
+
+    // Simple monochrome system symbols (no colour), tinted like the text
+    NSImageSymbolConfiguration *symbolConfig = [NSImageSymbolConfiguration configurationWithPointSize:12 weight:NSFontWeightMedium];
+    NSDictionary<NSString *, NSButton *> *symbols = @{
+        @"arrow.down.right.and.arrow.up.left": btn100,
+        @"arrow.up.left.and.arrow.down.right": btnFull,
+        @"pause.circle": btnPause,
+        @"bolt": btnDiet,
+        @"folder": btnShare,
+    };
+    for (NSString *name in symbols) {
+        NSImage *img = [[NSImage imageWithSystemSymbolName:name accessibilityDescription:nil] imageWithSymbolConfiguration:symbolConfig];
+        img.template = YES;
+        symbols[name].image = img;
+    }
 
     NSStackView *barView = [NSStackView stackViewWithViews:@[btn100, btnFull, btnPause, btnDiet, btnShare]];
     barView.orientation = NSUserInterfaceLayoutOrientationHorizontal;

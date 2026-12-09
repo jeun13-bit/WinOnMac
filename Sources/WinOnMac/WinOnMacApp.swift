@@ -182,24 +182,24 @@ struct WinOnMacApp: App {
         .windowToolbarStyle(.unified(showsTitle: true))
         
         MenuBarExtra("WinOnMac", systemImage: "square.stack.3d.up.fill") {
-            Button("⏸ Windows 일시정지 (CPU 0% · 창 숨김)") {
+            Button("Windows 일시정지 (CPU 0% · 창 숨김)", systemImage: "pause.circle") {
                 QEMUBackendService.shared.pauseAnyActiveVM()
             }
-            Button("▶ Windows 즉시 재개 (창 복원)") {
+            Button("Windows 즉시 재개 (창 복원)", systemImage: "play.circle") {
                 QEMUBackendService.shared.resumeAnyActiveVM()
             }
             Divider()
-            Button("100% 창모드 정렬 (1:1 픽셀)") {
+            Button("100% 창모드 정렬 (1:1 픽셀)", systemImage: "arrow.down.right.and.arrow.up.left") {
                 QEMUBackendService.shared.exitFullscreenAndRestore100PercentWindow()
             }
-            Button("전체화면 전환") {
+            Button("전체화면 전환", systemImage: "arrow.up.left.and.arrow.down.right") {
                 QEMUBackendService.shared.toggleQemuFullscreen()
             }
-            Button("⚡ Windows 다이어트 실행 (RAM/프로세스 정리)") {
+            Button("Windows 다이어트 실행 (RAM/프로세스 정리)", systemImage: "bolt") {
                 QEMUBackendService.shared.activateQemuWindow()
                 QEMUBackendService.shared.guestBridge.dispatchCommand("RUN_OPTIMIZER", qmpSocketPath: GuestBridgeServer.findAnyLiveQMPSocket())
             }
-            Button("📂 Mac ↔ Windows 공유 폴더 열기") {
+            Button("Mac ↔ Windows 공유 폴더 열기", systemImage: "folder") {
                 let sharedURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("WinOnMac Shared")
                 try? FileManager.default.createDirectory(at: sharedURL, withIntermediateDirectories: true)
                 NSWorkspace.shared.open(sharedURL)

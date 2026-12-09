@@ -362,6 +362,16 @@
         }
       }
     },
+    "Mac ↔ Windows 공유 폴더 열기": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Mac ↔ Windows Shared Folder"
+          }
+        }
+      }
+    },
     "Mac 여유 저장공간 검사": {
       "localizations": {
         "en": {
@@ -545,6 +555,16 @@
         }
       }
     },
+    "Windows 다이어트 실행 (RAM/프로세스 정리)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slim Down Windows (Free RAM & Processes)"
+          }
+        }
+      }
+    },
     "Windows 도우미가 연결되지 않았습니다. Windows가 다 켜지면 자동으로 전송됩니다. 계속 이 상태라면 MAC SHARED 드라이브의 1_Click_Install_Network_And_Display.bat을 실행해 주세요.": {
       "localizations": {
         "en": {
@@ -635,6 +655,16 @@
         }
       }
     },
+    "Windows 일시정지 (CPU 0% · 창 숨김)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pause Windows (No CPU Use · Hide Window)"
+          }
+        }
+      }
+    },
     "Windows 전체화면 모드를 전환했습니다.": {
       "localizations": {
         "en": {
@@ -661,6 +691,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Shutting Down Windows..."
+          }
+        }
+      }
+    },
+    "Windows 즉시 재개 (창 복원)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resume Windows (Restore Window)"
           }
         }
       }
@@ -815,6 +855,16 @@
         }
       }
     },
+    "Windows를 일시정지했습니다. CPU 사용이 0%가 되어 Mac이 가벼워지고 배터리가 오래갑니다. [재개]를 누르면 바로 이어집니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows is paused. It uses no CPU, so your Mac stays responsive and the battery lasts longer. Click [Resume] to pick up where you left off."
+          }
+        }
+      }
+    },
     "Windows를 일시정지했습니다. CPU 사용이 0%가 됩니다.": {
       "localizations": {
         "en": {
@@ -935,36 +985,6 @@
         }
       }
     },
-    "⏸ Windows 일시정지 (CPU 0% · 창 숨김)": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "⏸ Pause Windows (No CPU Use · Hide Window)"
-          }
-        }
-      }
-    },
-    "⏸ Windows를 일시정지했습니다. CPU 사용이 0%가 되어 Mac이 가벼워지고 배터리가 오래갑니다. [재개]를 누르면 바로 이어집니다.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "⏸ Windows is paused. It uses no CPU, so your Mac stays responsive and the battery lasts longer. Click [Resume] to pick up where you left off."
-          }
-        }
-      }
-    },
-    "▶ Windows 즉시 재개 (창 복원)": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "▶ Resume Windows (Restore Window)"
-          }
-        }
-      }
-    },
     "▶ Windows 창이 다시 열리며 일시정지 상태에서 즉시 복귀했습니다!": {
       "localizations": {
         "en": {
@@ -981,26 +1001,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "⚠️ Installation failed (exit code: %d)"
-          }
-        }
-      }
-    },
-    "⚡ Windows 다이어트 실행 (RAM/프로세스 정리)": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "⚡ Slim Down Windows (Free RAM & Processes)"
-          }
-        }
-      }
-    },
-    "✅ 설치 완료! 이제 바로 [Windows 시작] 버튼을 누르실 수 있습니다.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✅ Installation complete. You can now click [Start Windows]."
           }
         }
       }
@@ -1807,6 +1807,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Start Installation"
+          }
+        }
+      }
+    },
+    "설치 완료! 이제 바로 [Windows 시작] 버튼을 누르실 수 있습니다.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installation complete. You can now click [Start Windows]."
           }
         }
       }
@@ -2625,16 +2635,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Checking..."
-          }
-        }
-      }
-    },
-    "📂 Mac ↔ Windows 공유 폴더 열기": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "📂 Open Mac ↔ Windows Shared Folder"
           }
         }
       }

@@ -266,10 +266,10 @@ class QEMUBackendService: ObservableObject {
                     service.isInstallingEngine = false
                     service.checkEnvironment()
                     if status == 0 {
-                        service.engineInstallLog += "\n" + String(localized: "✅ 설치 완료! 이제 바로 [Windows 시작] 버튼을 누르실 수 있습니다.")
+                        service.engineInstallLog += "\n" + String(localized: "설치 완료! 이제 바로 [Windows 시작] 버튼을 누르실 수 있습니다.")
                         service.diagnostics.record(vm: nil, component: "Engine-Installer", severity: .info, message: "QEMU 및 swtpm 설치 완료")
                     } else {
-                        service.engineInstallLog += "\n" + String(localized: "⚠️ 설치 중 오류 발생 (종료 코드: \(status))")
+                        service.engineInstallLog += "\n" + String(localized: "설치 중 오류 발생 (종료 코드: \(status))")
                         service.diagnostics.record(vm: nil, component: "Engine-Installer", severity: .error, message: "QEMU 자동 설치 실패 (코드: \(status))")
                     }
                 }
@@ -966,8 +966,8 @@ class QEMUBackendService: ObservableObject {
     func pauseVM(_ config: VMConfig) {
         configuredMemoryByVM[config.id] = config.memoryMB
         vmStatuses[config.id] = .paused
-        appendLog(for: config.id, "⏸ 가상머신 일시정지: CPU 동결(0%) 및 창 숨김")
-        guestBridge.lastGuestStatusMessage = String(localized: "⏸ Windows를 일시정지했습니다. CPU 사용이 0%가 되어 Mac이 가벼워지고 배터리가 오래갑니다. [재개]를 누르면 바로 이어집니다.")
+        appendLog(for: config.id, "가상머신 일시정지: CPU 동결(0%) 및 창 숨김")
+        guestBridge.lastGuestStatusMessage = String(localized: "Windows를 일시정지했습니다. CPU 사용이 0%가 되어 Mac이 가벼워지고 배터리가 오래갑니다. [재개]를 누르면 바로 이어집니다.")
         
         hideQemuWindow()
         DistributedNotificationCenter.default().postNotificationName(
@@ -1025,7 +1025,7 @@ class QEMUBackendService: ObservableObject {
         for (vmID, status) in vmStatuses where status == .running {
             let qmpSock = "/tmp/winonmac-\(vmID.uuidString.prefix(8))-qmp.sock"
             vmStatuses[vmID] = .paused
-            guestBridge.lastGuestStatusMessage = String(localized: "⏸ Windows를 일시정지했습니다. CPU 사용이 0%가 되어 Mac이 가벼워지고 배터리가 오래갑니다. [재개]를 누르면 바로 이어집니다.")
+            guestBridge.lastGuestStatusMessage = String(localized: "Windows를 일시정지했습니다. CPU 사용이 0%가 되어 Mac이 가벼워지고 배터리가 오래갑니다. [재개]를 누르면 바로 이어집니다.")
             hideQemuWindow()
             DistributedNotificationCenter.default().postNotificationName(
                 NSNotification.Name("com.jjshim.WinOnMac.WindowCommand"),
