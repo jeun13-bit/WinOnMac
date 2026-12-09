@@ -135,6 +135,38 @@ if [ -n "$leaks" ]; then
     echo "error: unbundled references remain:" >&2; echo "$leaks" >&2; exit 1
 fi
 
+# Licences: QEMU is GPL-2.0 and the bundled libraries are (L)GPL/BSD/MIT. Shipping the binaries
+# means shipping their licence texts and saying where the matching source code is.
+LIC_DIR="${RES}/Licenses"
+rm -rf "${LIC_DIR}"; mkdir -p "${LIC_DIR}/qemu"
+for f in COPYING COPYING.LIB LICENSE; do if [ -f "${QEMU_PREFIX}/${f}" ]; then cp "${QEMU_PREFIX}/${f}" "${LIC_DIR}/qemu/"; fi; done
+if [ -f "${SHARE}/edk2-licenses.txt" ]; then cp "${SHARE}/edk2-licenses.txt" "${LIC_DIR}/qemu/"; fi
+QEMU_VERSION="$("${QEMU_PREFIX}/bin/qemu-system-aarch64" --version | head -1 | awk '{print $4}')"
+{
+    echo "WinOnMac bundles the following open-source software, unmodified."
+    echo
+    echo "QEMU ${QEMU_VERSION} - GNU General Public License v2 (see qemu/COPYING)"
+    echo "  Source code: https://download.qemu.org/qemu-${QEMU_VERSION}.tar.xz"
+    echo "  Built by Homebrew: https://github.com/Homebrew/homebrew-core/blob/HEAD/Formula/q/qemu.rb"
+    echo
+    echo "Libraries (licence texts in the folder of the same name; source via the Homebrew formula):"
+} > "${LIC_DIR}/THIRD_PARTY_NOTICES.txt"
+for lib in "${FW_DIR}"/*.dylib; do
+    name="$(basename "$lib")"
+    src="$(ls /opt/homebrew/opt/*/lib/"${name}" /usr/local/opt/*/lib/"${name}" 2>/dev/null | head -1 || true)"
+    [ -n "$src" ] || continue
+    # Real Cellar path gives the formula name (opt/ also has alias links like libnettle -> nettle)
+    prefix="$(cd "$(dirname "$src")/.." && pwd -P)"
+    formula="$(basename "$(dirname "$prefix")")"
+    if [ -d "${LIC_DIR}/${formula}" ]; then continue; fi
+    mkdir -p "${LIC_DIR}/${formula}"
+    for f in "${prefix}"/COPYING* "${prefix}"/LICENSE* "${prefix}"/LICENCE* "${prefix}"/share/doc/*/COPYING* "${prefix}"/share/doc/*/LICENSE*; do
+        if [ -f "$f" ]; then cp "$f" "${LIC_DIR}/${formula}/"; fi
+    done
+    spdx="$(brew info --json=v2 "${formula}" 2>/dev/null | /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin)["formulae"][0]["license"] or "")' 2>/dev/null || true)"
+    echo "  ${formula} $(basename "$prefix") (${spdx:-see folder}) - https://formulae.brew.sh/formula/${formula}" >> "${LIC_DIR}/THIRD_PARTY_NOTICES.txt"
+done
+
 # Re-sign inside-out (install_name_tool invalidates the old signatures). No hardened runtime:
 # the app injects libWinOnMacBridge.dylib via DYLD_INSERT_LIBRARIES.
 ENT="$(mktemp -t winonmac-hvf).plist"
