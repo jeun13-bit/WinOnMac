@@ -63,3 +63,17 @@ open WinOnMac.app
 
 ## 📄 License
 MIT License
+
+---
+
+## License
+
+WinOnMac is licensed under the **GNU General Public License v2.0** (see [`LICENSE`](LICENSE)).
+
+The app bundles QEMU (GPL-2.0) and its libraries unmodified. Their licence texts and source
+locations ship inside the app at `WinOnMac.app/Contents/Resources/Licenses/`
+(`THIRD_PARTY_NOTICES.txt`).
+
+Windows is a trademark of Microsoft Corporation. Apple and Mac are trademarks of Apple Inc.
+WinOnMac is an independent project and is not affiliated with or endorsed by either company.
+Windows itself is not included: you supply your own Windows 11 ISO and licence.
