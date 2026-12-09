@@ -44,9 +44,11 @@ if [ "$LPROJ_FOUND" -eq 0 ]; then
     exit 1
 fi
 
-if [ -f "AppIcon.icns" ]; then
-    cp "AppIcon.icns" "${APP_BUNDLE}/Contents/Resources/AppIcon.icns"
-fi
+# App icon from the asset catalog: macOS 26+ draws full-bleed catalog icons with its own mask,
+# while a plain .icns gets shrunk into a grey frame. actool also emits a matching .icns fallback.
+xcrun actool Icon/Assets.xcassets --compile "${APP_BUNDLE}/Contents/Resources" \
+    --platform macosx --minimum-deployment-target 14.0 --app-icon WinOnMacIcon \
+    --output-partial-info-plist "$(mktemp -d)/partial.plist" >/dev/null
 
 cat > "${APP_BUNDLE}/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -69,7 +71,9 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" <<EOF
     <key>CFBundleDisplayName</key>
     <string>WinOnMac</string>
     <key>CFBundleIconFile</key>
-    <string>AppIcon</string>
+    <string>WinOnMacIcon</string>
+    <key>CFBundleIconName</key>
+    <string>WinOnMacIcon</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
