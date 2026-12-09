@@ -6,6 +6,8 @@
 @interface WinOnMacBridgeController : NSObject
 @property (nonatomic, assign) BOOL isPaused;
 @property (nonatomic, strong) NSButton *pauseResumeButton;
+@property (nonatomic, strong) NSPanel *fullscreenExitPanel;
+@property (nonatomic, strong) NSTimer *fullscreenEdgeTimer;
 + (instancetype)shared;
 - (void)setup;
 - (void)restoreWindow100;
@@ -379,6 +381,17 @@ static NSEvent *winOnMac_remapCommandToControl(NSEvent *event) {
 
 static void winOnMac_sendEvent(id self, SEL _cmd, NSEvent *event) {
     if (!winOnMac_originalSendEvent) return;
+    // Control-Command-F is the macOS full-screen shortcut. Plain Command-F can't be used any more
+    // because Command is sent to Windows as Control, so this one is handled here and never forwarded.
+    if ((event.type == NSEventTypeKeyDown || event.type == NSEventTypeKeyUp) && event.keyCode == 3 /* F */) {
+        NSEventModifierFlags mods = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
+        if ((mods & NSEventModifierFlagCommand) && (mods & NSEventModifierFlagControl)) {
+            if (event.type == NSEventTypeKeyDown && !event.isARepeat) {
+                [[WinOnMacBridgeController shared] toggleFullscreen];
+            }
+            return;
+        }
+    }
     ((void (*)(id, SEL, NSEvent *))winOnMac_originalSendEvent)(self, _cmd, winOnMac_remapCommandToControl(event));
 }
 
@@ -525,11 +538,108 @@ static void winOnMac_setTitle(id self, SEL _cmd, NSString *title) {
     }
 }
 
+// MARK: - Way out of full screen: a small bar slides in when the pointer touches the top edge
+
+- (NSPanel *)makeFullscreenExitPanel {
+    NSPanel *panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 330, 40)
+                                                styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
+                                                  backing:NSBackingStoreBuffered
+                                                    defer:YES];
+    panel.releasedWhenClosed = NO;
+    [panel autorelease];  // built without ARC; the fullscreenExitPanel property keeps it
+    panel.level = NSStatusWindowLevel;
+    panel.opaque = NO;
+    panel.backgroundColor = [NSColor clearColor];
+    panel.hasShadow = YES;
+    panel.hidesOnDeactivate = NO;
+    panel.becomesKeyOnlyIfNeeded = YES;
+    panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary
+                             | NSWindowCollectionBehaviorStationary | NSWindowCollectionBehaviorIgnoresCycle;
+    panel.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+
+    NSVisualEffectView *bg = [[[NSVisualEffectView alloc] initWithFrame:panel.contentView.bounds] autorelease];
+    bg.material = NSVisualEffectMaterialHUDWindow;
+    bg.state = NSVisualEffectStateActive;
+    bg.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+    bg.wantsLayer = YES;
+    bg.layer.cornerRadius = 12;
+    bg.layer.masksToBounds = YES;
+    bg.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [panel.contentView addSubview:bg];
+
+    NSButton *exitBtn = [NSButton buttonWithTitle:WOMText(@"전체화면 끝내기  ⌃⌘F", @"Exit Full Screen  ⌃⌘F")
+                                           target:self action:@selector(exitFullscreenFromBar)];
+    NSButton *sizeBtn = [NSButton buttonWithTitle:WOMText(@"100% 창모드", @"100% Window")
+                                           target:self action:@selector(restoreWindow100FromBar)];
+    CGFloat x = 8;
+    for (NSButton *b in @[exitBtn, sizeBtn]) {
+        b.bezelStyle = NSBezelStyleRounded;
+        b.controlSize = NSControlSizeRegular;
+        b.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
+        [b sizeToFit];
+        b.frame = NSMakeRect(x, 6, b.frame.size.width + 6, 28);
+        x += b.frame.size.width + 6;
+        [bg addSubview:b];
+    }
+    [panel setContentSize:NSMakeSize(x + 2, 40)];
+    return panel;
+}
+
+- (void)exitFullscreenFromBar {
+    [self.fullscreenExitPanel orderOut:nil];
+    if ([self isCurrentlyFullscreen]) [self toggleFullscreen];
+}
+
+- (void)restoreWindow100FromBar {
+    [self.fullscreenExitPanel orderOut:nil];
+    [self restoreWindow100];
+}
+
+- (void)checkFullscreenTopEdge {
+    BOOL fullscreen = [self isCurrentlyFullscreen];
+    NSPanel *panel = self.fullscreenExitPanel;
+    if (!fullscreen) {
+        if (panel.isVisible) [panel orderOut:nil];
+        return;
+    }
+    NSWindow *win = [self qemuMainWindow];
+    NSScreen *screen = win.screen ?: [NSScreen mainScreen];
+    if (!screen) return;
+    NSPoint mouse = [NSEvent mouseLocation];
+    NSRect sf = screen.frame;
+    if (!NSPointInRect(mouse, NSInsetRect(sf, -1, -1))) return;
+    if (!panel) {
+        panel = [self makeFullscreenExitPanel];
+        self.fullscreenExitPanel = panel;
+    }
+    NSRect pf = panel.frame;
+    NSRect target = NSMakeRect(round(NSMidX(sf) - pf.size.width / 2), NSMaxY(sf) - pf.size.height - 8, pf.size.width, pf.size.height);
+    BOOL atTopEdge = mouse.y >= NSMaxY(sf) - 3;
+    BOOL overPanel = panel.isVisible && NSPointInRect(mouse, NSInsetRect(target, -24, -24));
+    if (atTopEdge && !panel.isVisible) {
+        [panel setFrame:target display:NO];
+        [panel orderFrontRegardless];
+    } else if (!atTopEdge && !overPanel && panel.isVisible) {
+        [panel orderOut:nil];
+    }
+}
+
+- (void)startFullscreenEdgeWatcher {
+    if (self.fullscreenEdgeTimer) return;
+    self.fullscreenEdgeTimer = [NSTimer scheduledTimerWithTimeInterval:0.15
+                                                                target:self
+                                                              selector:@selector(checkFullscreenTopEdge)
+                                                              userInfo:nil
+                                                               repeats:YES];
+    [[NSRunLoop mainRunLoop] addTimer:self.fullscreenEdgeTimer forMode:NSRunLoopCommonModes];
+}
+
 - (void)setup {
     [NSApp setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua]];
     [self applyBranding];
     [self suppressQemuQuitConfirmationDialog];
     [self installCommandAsControl];
+    [self startFullscreenEdgeWatcher];
     
     [[NSDistributedNotificationCenter defaultCenter]
         addObserver:self
