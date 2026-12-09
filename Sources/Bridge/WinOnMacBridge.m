@@ -212,7 +212,7 @@ static BOOL winOnMac_windowShouldClose(id self, SEL _cmd, id sender) {
     dispatch_async(dispatch_get_main_queue(), ^{
         self.isPaused = YES;
         if (self.pauseResumeButton) {
-            [self.pauseResumeButton setTitle:WOMText(@"재개", @"Resume")];
+            [self.pauseResumeButton setTitle:WOMText(@" 재개", @" Resume")];
             self.pauseResumeButton.image = [NSImage imageWithSystemSymbolName:@"play.circle" accessibilityDescription:nil];
         }
         malloc_zone_pressure_relief(NULL, 0);
@@ -225,7 +225,7 @@ static BOOL winOnMac_windowShouldClose(id self, SEL _cmd, id sender) {
     dispatch_async(dispatch_get_main_queue(), ^{
         self.isPaused = NO;
         if (self.pauseResumeButton) {
-            [self.pauseResumeButton setTitle:WOMText(@"절전", @"Pause")];
+            [self.pauseResumeButton setTitle:WOMText(@" 절전", @" Pause")];
             self.pauseResumeButton.image = [NSImage imageWithSystemSymbolName:@"pause.circle" accessibilityDescription:nil];
         }
         setpriority(PRIO_DARWIN_PROCESS, 0, 0);
@@ -273,7 +273,8 @@ static BOOL winOnMac_windowShouldClose(id self, SEL _cmd, id sender) {
     // Plain text buttons in one stack: same font, same height, centred on the title bar, no emoji
     // or bezels of different widths that made the row look uneven
     NSButton *(^textButton)(NSString *, SEL) = ^NSButton *(NSString *title, SEL action) {
-        NSButton *btn = [NSButton buttonWithTitle:title target:self action:action];
+        // Leading space: AppKit puts a template image flush against the title otherwise
+        NSButton *btn = [NSButton buttonWithTitle:[@" " stringByAppendingString:title] target:self action:action];
         btn.bordered = NO;
         btn.imagePosition = NSImageLeading;
         btn.imageHugsTitle = YES;
