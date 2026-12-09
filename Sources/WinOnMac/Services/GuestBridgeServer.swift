@@ -10,6 +10,7 @@ final class GuestBridgeServer: ObservableObject {
     
     private var serverFD: Int32 = -1
     private var pendingCommand: String = "NONE"
+    private var pendingCommandQueuedAt: Date = .distantPast
     private var lastBootstrapCommand: String = "RUN_OPTIMIZER"
     private var lastPollTimestamp: Date = .distantPast
     
@@ -103,18 +104,21 @@ final class GuestBridgeServer: ObservableObject {
         return nil
     }
     
+    /// Commands only travel through the Windows agent, which polls /poll. We no longer type a
+    /// PowerShell command into the guest when the agent is missing: simulated keystrokes land in the
+    /// wrong place when the Korean IME is on or another window has focus.
     func dispatchCommand(_ command: String, qmpSocketPath: String?) {
         self.pendingCommand = command
+        self.pendingCommandQueuedAt = Date()
         self.lastBootstrapCommand = command
         
         let agentRecentlyPolled = Date().timeIntervalSince(lastPollTimestamp) < 4.0
         if agentRecentlyPolled {
             isAgentConnected = true
-            lastGuestStatusMessage = "Windows 에이전트가 명령(\(command))을 즉시 수신했습니다."
-        } else if let sock = qmpSocketPath ?? Self.findAnyLiveQMPSocket(),
-                  FileManager.default.fileExists(atPath: sock) {
-            lastGuestStatusMessage = "QMP 고속 브릿지를 통해 Windows 내부에서 즉시 실행 중..."
-            QMPClient.triggerGuestBootstrapViaQMP(socketPath: sock)
+            lastGuestStatusMessage = "Windows에 명령을 보냈습니다."
+        } else {
+            isAgentConnected = false
+            lastGuestStatusMessage = "Windows 도우미가 연결되지 않았습니다. Windows의 MAC SHARED 드라이브에서 1_Click_Install_Network_And_Display.bat을 한 번 실행해 주세요. 연결되면 2분 안에 자동으로 실행됩니다."
         }
     }
     
@@ -195,6 +199,10 @@ final class GuestBridgeServer: ObservableObject {
         if path.hasPrefix("/poll") {
             lastPollTimestamp = Date()
             isAgentConnected = true
+            if pendingCommand != "NONE" && Date().timeIntervalSince(pendingCommandQueuedAt) > 120 {
+                // Don't surprise the user with a stale click from minutes ago
+                pendingCommand = "NONE"
+            }
             if pendingCommand != "NONE" {
                 let cmd = pendingCommand
                 pendingCommand = "NONE"
@@ -319,6 +327,12 @@ final class GuestBridgeServer: ObservableObject {
     """
     
     static let turboOptimizerGUIScript: String = """
+    $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    if (-not $isAdmin) {
+        # Services, power settings and restore points need admin; ask once via the normal UAC prompt
+        try { Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`"" } catch {}
+        exit
+    }
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
     Add-Type -Name Win32Window -Namespace WinOnMacNative -MemberDefinition '[DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow(); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);' -ErrorAction SilentlyContinue
@@ -370,15 +384,24 @@ final class GuestBridgeServer: ObservableObject {
     $logBox.BorderStyle = "None"
     $form.Controls.Add($logBox)
 
+    $startBtn = New-Object System.Windows.Forms.Button
+    $startBtn.Text = "다이어트 시작"
+    $startBtn.Font = New-Object System.Drawing.Font("Malgun Gothic", 10, [System.Drawing.FontStyle]::Bold)
+    $startBtn.Location = New-Object System.Drawing.Point(26, 324)
+    $startBtn.Size = New-Object System.Drawing.Size(300, 40)
+    $startBtn.BackColor = [System.Drawing.Color]::FromArgb(14, 99, 211)
+    $startBtn.ForeColor = [System.Drawing.Color]::White
+    $startBtn.FlatStyle = "Flat"
+    $form.Controls.Add($startBtn)
+
     $closeBtn = New-Object System.Windows.Forms.Button
-    $closeBtn.Text = "최적화 진행 중..."
+    $closeBtn.Text = "취소"
     $closeBtn.Font = New-Object System.Drawing.Font("Malgun Gothic", 10, [System.Drawing.FontStyle]::Bold)
-    $closeBtn.Location = New-Object System.Drawing.Point(26, 324)
-    $closeBtn.Size = New-Object System.Drawing.Size(492, 40)
+    $closeBtn.Location = New-Object System.Drawing.Point(336, 324)
+    $closeBtn.Size = New-Object System.Drawing.Size(182, 40)
     $closeBtn.BackColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
     $closeBtn.ForeColor = [System.Drawing.Color]::White
     $closeBtn.FlatStyle = "Flat"
-    $closeBtn.Enabled = $false
     $closeBtn.Add_Click({ $form.Close() })
     $form.Controls.Add($closeBtn)
 
@@ -388,10 +411,40 @@ final class GuestBridgeServer: ObservableObject {
         [System.Windows.Forms.Application]::DoEvents()
     }
 
-    $form.Add_Shown({
-        $form.Activate()
-        [System.Windows.Forms.Application]::DoEvents()
+    $logBox.Text = "아래 작업을 진행합니다. 시작 전에 Windows 복원 지점을 만들어 언제든 되돌릴 수 있습니다.`r`n`r`n" +
+        "1. 창 애니메이션 · 그림자 · 투명 효과 끄기 (선명한 글꼴은 유지)`r`n" +
+        "2. 작업 표시줄 위젯 · Copilot 버튼 · Bing 검색 광고 끄기`r`n" +
+        "3. 기본 앱 제거: 뉴스 · 날씨 · Xbox · 솔리테어 · Clipchamp · Copilot · Skype 등`r`n" +
+        "    (카메라 · 시계 · 녹음기 · 미디어 플레이어 · Outlook · To Do는 그대로 둡니다)`r`n" +
+        "4. 진단 데이터 전송 · SysMain · Xbox 백그라운드 서비스 끄기 (검색은 유지)`r`n" +
+        "5. 고성능 전원 모드 켜기 · 최대 절전 끄기`r`n" +
+        "6. 탐색기 다시 시작`r`n`r`n" +
+        "되돌리기: 시작 메뉴에서 '복원 지점 만들기' → [시스템 복원] → 'WinOnMac 다이어트 전'"
+    $form.Add_Shown({ $form.Activate() })
+
+    $startBtn.Add_Click({
+        $startBtn.Enabled = $false
+        $closeBtn.Enabled = $false
+        $closeBtn.Text = "진행 중..."
+        $logBox.Clear()
         $ErrorActionPreference = 'SilentlyContinue'
+
+        Append-Step "▶ [0/6] 시스템 복원 지점 만드는 중 (되돌리기용)..."
+        $progBar.Value = 8
+        $restoreOk = $false
+        try {
+            Enable-ComputerRestore -Drive "$env:SystemDrive\\" -ErrorAction Stop
+            New-ItemProperty -Path "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\SystemRestore" -Name "SystemRestorePointCreationFrequency" -PropertyType DWord -Value 0 -Force | Out-Null
+            Checkpoint-Computer -Description "WinOnMac 다이어트 전" -RestorePointType "MODIFY_SETTINGS" -ErrorAction Stop
+            $restoreOk = $true
+            Append-Step "    복원 지점 생성 완료"
+        } catch {
+            Append-Step "    복원 지점을 만들지 못했습니다: $($_.Exception.Message)"
+        }
+        if (-not $restoreOk) {
+            $answer = [System.Windows.Forms.MessageBox]::Show($form, "복원 지점을 만들지 못했습니다.`r`n되돌릴 방법 없이 계속할까요?", "WinOnMac", "YesNo", "Warning")
+            if ($answer -ne "Yes") { $form.Close(); return }
+        }
 
         Append-Step "▶ [1/6] 창 애니메이션 · 그림자 · 투명 효과 해제 중 (ClearType 선명한 글꼴 유지)..."
         $progBar.Value = 18
@@ -419,9 +472,9 @@ final class GuestBridgeServer: ObservableObject {
         Set-ItemProperty -Path "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Search" -Name "BingSearchEnabled" -Type DWord -Value 0 -Force
         [System.Windows.Forms.Application]::DoEvents()
 
-        Append-Step "▶ [3/6] 불필요한 기본 앱 30여 종 제거 중 (뉴스, 날씨, Xbox, 솔리테어, Copilot, Clipchamp 등)..."
+        Append-Step "▶ [3/6] 불필요한 기본 앱 제거 중 (뉴스, 날씨, Xbox, 솔리테어, Copilot, Clipchamp 등)..."
         $progBar.Value = 58
-        $bloatApps = @("*BingNews*","*BingWeather*","*BingFinance*","*BingSports*","*Microsoft.Xbox*","*XboxGamingOverlay*","*XboxGameOverlay*","*GamingApp*","*MicrosoftSolitaireCollection*","*Microsoft.People*","*WindowsFeedbackHub*","*GetHelp*","*Getstarted*","*WindowsMaps*","*WindowsSoundRecorder*","*WindowsAlarms*","*WindowsCamera*","*Microsoft.Todos*","*PowerAutomateDesktop*","*Clipchamp*","*Copilot*","*MicrosoftFamily*","*QuickAssist*","*SkypeApp*","*YourPhone*","*ZuneMusic*","*ZuneVideo*","*MicrosoftOfficeHub*","*OutlookForWindows*")
+        $bloatApps = @("*BingNews*","*BingWeather*","*BingFinance*","*BingSports*","*Microsoft.Xbox*","*XboxGamingOverlay*","*XboxGameOverlay*","*GamingApp*","*MicrosoftSolitaireCollection*","*Microsoft.People*","*WindowsFeedbackHub*","*GetHelp*","*Getstarted*","*WindowsMaps*","*PowerAutomateDesktop*","*Clipchamp*","*Copilot*","*MicrosoftFamily*","*SkypeApp*","*YourPhone*","*ZuneVideo*","*MicrosoftOfficeHub*")
         foreach ($app in $bloatApps) {
             Get-AppxPackage -Name $app | Remove-AppxPackage -ErrorAction SilentlyContinue
             [System.Windows.Forms.Application]::DoEvents()
@@ -429,11 +482,11 @@ final class GuestBridgeServer: ObservableObject {
         Stop-Process -Name "OneDrive" -Force -ErrorAction SilentlyContinue
         Remove-ItemProperty -Path "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" -Name "OneDrive" -ErrorAction SilentlyContinue
 
-        Append-Step "▶ [4/6] 무거운 백그라운드 서비스 중지 (Telemetry 진단 추적, SysMain, 검색 인덱서)..."
+        Append-Step "▶ [4/6] 무거운 백그라운드 서비스 중지 (진단 데이터 전송, SysMain, Xbox)..."
         $progBar.Value = 78
         New-Item -Path "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\BackgroundAccessApplications" -Force | Out-Null
         Set-ItemProperty -Path "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\BackgroundAccessApplications" -Name "GlobalUserDisabled" -Type DWord -Value 1 -Force
-        $heavyServices = @("DiagTrack","dmwappushservice","SysMain","WSearch","MapsBroker","lfsvc","XblAuthManager","XblGameSave","XboxNetApiSvc","XboxGipSvc")
+        $heavyServices = @("DiagTrack","dmwappushservice","SysMain","MapsBroker","lfsvc","XblAuthManager","XblGameSave","XboxNetApiSvc","XboxGipSvc")
         foreach ($svc in $heavyServices) {
             Stop-Service -Name $svc -Force -ErrorAction SilentlyContinue
             Set-Service -Name $svc -StartupType Disabled -ErrorAction SilentlyContinue
@@ -470,16 +523,6 @@ final class GuestBridgeServer: ObservableObject {
 // MARK: - Native Swift QMP Unix Domain Socket Client
 
 enum QMPClient {
-    private static let charKeyMap: [Character: String] = [
-        " ": "spc",
-        "-": "minus",
-        ".": "dot",
-        "/": "slash",
-        ":": "shift-semicolon",
-        ";": "semicolon",
-        "(": "shift-9",
-        ")": "shift-0"
-    ]
     
     static func executeCommands(_ payloads: [String], socketPath: String) {
         guard FileManager.default.fileExists(atPath: socketPath) else { return }
@@ -564,69 +607,5 @@ enum QMPClient {
         guard n > 0 else { return false }
         let str = String(decoding: buf.prefix(n), as: UTF8.self)
         return str.contains("\"paused\"") || str.contains("\"running\": false")
-    }
-    
-    static func triggerGuestBootstrapViaQMP(socketPath: String) {
-        guard FileManager.default.fileExists(atPath: socketPath) else { return }
-        DispatchQueue.global(qos: .userInitiated).async {
-            let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-            guard fd >= 0 else { return }
-            defer { close(fd) }
-            
-            var addr = sockaddr_un()
-            addr.sun_family = sa_family_t(AF_UNIX)
-            let pathBytes = socketPath.utf8CString
-            guard pathBytes.count <= MemoryLayout.size(ofValue: addr.sun_path) else { return }
-            withUnsafeMutablePointer(to: &addr.sun_path) { ptr in
-                ptr.withMemoryRebound(to: CChar.self, capacity: pathBytes.count) { dst in
-                    for i in 0..<pathBytes.count {
-                        dst[i] = pathBytes[i]
-                    }
-                }
-            }
-            
-            let connectRes = withUnsafePointer(to: &addr) {
-                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                    connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
-                }
-            }
-            guard connectRes == 0 else { return }
-            
-            var buf = [UInt8](repeating: 0, count: 4096)
-            _ = read(fd, &buf, buf.count)
-            
-            let caps = #"{"execute":"qmp_capabilities"}"# + "\n"
-            _ = caps.withCString { write(fd, $0, strlen($0)) }
-            _ = read(fd, &buf, buf.count)
-            
-            func sendKey(_ key: String) {
-                let msg = "{\"execute\":\"human-monitor-command\",\"arguments\":{\"command-line\":\"sendkey \(key) 15\"}}\n"
-                _ = msg.withCString { write(fd, $0, strlen($0)) }
-                _ = read(fd, &buf, buf.count)
-            }
-            
-            // 1. Open Windows Run Dialog (Win+R) and launch PowerShell cleanly (avoids ShellExecuteEx URL block)
-            sendKey("meta_l-r")
-            Thread.sleep(forTimeInterval: 0.75)
-            sendKey("backspace")
-            Thread.sleep(forTimeInterval: 0.08)
-            
-            for ch in "powershell" {
-                sendKey(String(ch))
-                Thread.sleep(forTimeInterval: 0.035)
-            }
-            sendKey("ret")
-            Thread.sleep(forTimeInterval: 1.7)
-            
-            // 2. Inside PowerShell, fetch and execute the live bootstrap script from Host 10.0.2.2:18991
-            let psCmd = "iex(irm http://10.0.2.2:18991/r);exit"
-            for ch in psCmd {
-                let key = charKeyMap[ch] ?? String(ch)
-                sendKey(key)
-                Thread.sleep(forTimeInterval: 0.035)
-            }
-            Thread.sleep(forTimeInterval: 0.15)
-            sendKey("ret")
-        }
     }
 }

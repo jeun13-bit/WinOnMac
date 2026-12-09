@@ -167,13 +167,13 @@ struct VMDetailView: View {
             }
             Button("취소", role: .cancel) {}
         } message: {
-            Text("현재 디스크 상태는 스냅샷 시점으로 덮어써집니다. 실행 중이면 Windows가 강제 종료된 뒤 다시 시작됩니다.")
+            Text("지금의 Windows 디스크가 스냅샷 시점 상태로 바뀝니다. 스냅샷 이후에 저장한 파일과 설치한 프로그램은 사라집니다.")
         }
         .onChange(of: status) { _, newStatus in
             if newStatus == .error {
                 localStatusMessage = "가상머신 실행 중 오류가 감지되었습니다. 툴바의 [설정 › 시스템 진단]을 확인하세요."
             } else if newStatus == .paused {
-                localStatusMessage = "Windows가 일시정지되어 CPU와 메모리를 Mac에 반환했습니다."
+                localStatusMessage = "Windows를 일시정지했습니다. CPU 사용이 0%가 됩니다."
             } else if newStatus == .running {
                 localStatusMessage = "Windows 11 가상머신이 실행 중입니다."
             } else if newStatus == .stopped {
@@ -339,7 +339,7 @@ struct VMDetailView: View {
                 }
                 HeroControlButton(title: "일시정지", systemImage: "pause.fill") {
                     backend.pauseVM(vm)
-                    localStatusMessage = "Windows 창을 닫고 CPU와 메모리를 Mac에 반환했습니다."
+                    localStatusMessage = "Windows 창을 숨기고 일시정지했습니다. CPU 사용이 0%가 됩니다."
                 }
             }
             Spacer()
@@ -429,7 +429,7 @@ struct VMDetailView: View {
                     icon: "bolt.fill",
                     tint: .orange,
                     title: "Windows 다이어트",
-                    subtitle: isRunning ? "불필요한 앱 30종과 시각 효과를 정리합니다" : "실행 중에 누르면 Windows에서 바로 실행됩니다"
+                    subtitle: isRunning ? "Windows에서 내용 확인 후 시작 · 복원 지점 자동 생성" : "실행 중에 누르면 Windows에서 바로 실행됩니다"
                 ) {
                     if isRunning {
                         localStatusMessage = "Windows 화면 중앙에 초경량 다이어트 도구를 실행합니다..."
@@ -493,7 +493,7 @@ struct VMDetailView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(backend.hasSnapshot(for: vm) ? "복원 지점 있음" : "복원 지점 없음")
                         .font(.system(size: 13, weight: .semibold))
-                    Text(backend.snapshotInfoString(for: vm))
+                    Text(backend.isVMOff(vm) ? backend.snapshotInfoString(for: vm) : "Windows를 종료하면 저장하거나 복원할 수 있습니다")
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
@@ -504,6 +504,7 @@ struct VMDetailView: View {
                         confirmRestore = true
                     }
                     .controlSize(.regular)
+                    .disabled(!backend.isVMOff(vm))
                 }
                 Button("지금 저장") {
                     backend.createAPFSSnapshot(for: vm) { msg in
@@ -512,6 +513,7 @@ struct VMDetailView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.regular)
+                .disabled(!backend.isVMOff(vm))
             }
             .padding(14)
             .background(ObsidianTheme.cardSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))

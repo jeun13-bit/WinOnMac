@@ -140,7 +140,7 @@ struct WinOnMacApp: App {
         .windowToolbarStyle(.unified(showsTitle: true))
         
         MenuBarExtra("WinOnMac", systemImage: "square.stack.3d.up.fill") {
-            Button("⏸ Windows 일시정지 (Mac 리소스 반환 & 창 숨김)") {
+            Button("⏸ Windows 일시정지 (CPU 0% · 창 숨김)") {
                 QEMUBackendService.shared.pauseAnyActiveVM()
             }
             Button("▶ Windows 즉시 재개 (창 복원)") {

@@ -60,20 +60,20 @@ class QEMUBackendService: ObservableObject {
     
     // MARK: - "Windows" Display Host
     
-    static let displayHostBundleID = "com.jjshim.WinOnMac.WindowsDisplay"
+    nonisolated static let displayHostBundleID = "com.jjshim.WinOnMac.WindowsDisplay"
     
     /// Wraps the Homebrew QEMU binary in a small "Windows.app" bundle so the VM window shows up as
     /// "Windows" in the Dock, menu bar, ⌘-Tab and Activity Monitor instead of "qemu-system-aarch64".
     /// Rebuilt automatically when the source binary changes (e.g. after `brew upgrade`).
     /// Returns the original binary path if anything goes wrong, so booting never depends on it.
-    func displayHostExecutable(for qemuExec: String) -> String {
+    nonisolated static func displayHostExecutable(for qemuExec: String) -> (path: String, error: String?) {
         let fm = FileManager.default
         let sourcePath = URL(fileURLWithPath: qemuExec).resolvingSymlinksInPath().path
         guard let attrs = try? fm.attributesOfItem(atPath: sourcePath),
               let size = attrs[.size] as? Int64,
               let mtime = attrs[.modificationDate] as? Date,
               let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
-            return qemuExec
+            return (qemuExec, nil)
         }
         
         let binaryName = URL(fileURLWithPath: qemuExec).lastPathComponent
@@ -84,7 +84,7 @@ class QEMUBackendService: ObservableObject {
         
         if fm.isExecutableFile(atPath: execURL.path),
            (try? String(contentsOf: stampURL, encoding: .utf8)) == stamp {
-            return execURL.path
+            return (execURL.path, nil)
         }
         
         do {
@@ -124,16 +124,15 @@ class QEMUBackendService: ObservableObject {
             }
             
             try stamp.write(to: stampURL, atomically: true, encoding: .utf8)
-            return execURL.path
+            return (execURL.path, nil)
         } catch {
             try? fm.removeItem(at: bundleURL)
-            diagnostics.record(vm: nil, component: "Engine", severity: .warning, message: "Windows 표시용 앱 번들 생성 실패 · 기본 엔진으로 실행합니다", rawDetail: error.localizedDescription)
-            return qemuExec
+            return (qemuExec, error.localizedDescription)
         }
     }
     
     /// QEMU looks for ROMs/keymaps relative to its own executable, which moves inside the wrapper bundle
-    private func qemuDataDir(for qemuExec: String) -> String? {
+    nonisolated private static func qemuDataDir(for qemuExec: String) -> String? {
         let resolved = URL(fileURLWithPath: qemuExec).resolvingSymlinksInPath()
         let dataDir = resolved.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("share/qemu").path
         return FileManager.default.fileExists(atPath: dataDir) ? dataDir : nil
@@ -385,9 +384,9 @@ class QEMUBackendService: ObservableObject {
         )
         reg add "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server" /v fDenyTSConnections /t REG_DWORD /d 0 /f >nul 2>&1
         netsh advfirewall firewall set rule group="remote desktop" new enable=Yes >nul 2>&1
-        copy /Y "%~dp0_guest_cmd_watcher.ps1" "%TEMP%\\_guest_cmd_watcher.ps1" >nul 2>&1
-        reg add "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" /v WinOnMacGuestAgent /t REG_SZ /d "powershell.exe -WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File \"%TEMP%\\_guest_cmd_watcher.ps1\"" /f >nul 2>&1
-        start "" powershell.exe -WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File "%TEMP%\\_guest_cmd_watcher.ps1"
+        copy /Y "%~dp0_guest_cmd_watcher.ps1" "%PUBLIC%\\WinOnMac_GuestAgent.ps1" >nul 2>&1
+        reg add "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" /v WinOnMacGuestAgent /t REG_SZ /d "powershell.exe -WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File \"%PUBLIC%\\WinOnMac_GuestAgent.ps1\"" /f >nul 2>&1
+        start "" powershell.exe -WindowStyle Hidden -NoProfile -ExecutionPolicy Bypass -File "%PUBLIC%\\WinOnMac_GuestAgent.ps1"
         if exist "%~dp0WinOnMac_Turbo_Optimizer.ps1" (
             powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0WinOnMac_Turbo_Optimizer.ps1"
         )
@@ -535,9 +534,11 @@ class QEMUBackendService: ObservableObject {
         args += [
             "-drive", "file=\(config.diskImagePath),format=qcow2,if=none,id=nvme0,cache=writeback,aio=threads,l2-cache-size=32M,detect-zeroes=unmap,discard=unmap",
             "-device", "nvme,drive=nvme0,serial=winonmac-nvme0,model=WinOnMac NVMe,bootindex=1",
-            "-device", "virtio-balloon-pci,deflate-on-oom=on,free-page-reporting=on",
             "-device", "virtio-rng-pci"
         ]
+        if Self.balloonSupported {
+            args += ["-device", "virtio-balloon-pci,deflate-on-oom=on,free-page-reporting=on"]
+        }
         
         if let iso = config.isoPath, !iso.isEmpty, FileManager.default.fileExists(atPath: iso) {
             args += [
@@ -589,9 +590,9 @@ class QEMUBackendService: ObservableObject {
     // MARK: - Start / Stop / Pause / Resume VM
     
     func startVM(_ config: VMConfig) {
+        guard vmStatuses[config.id] != .starting else { return }
         checkEnvironment()
         configuredMemoryByVM[config.id] = config.memoryMB
-        cleanupOrphanedQemu(for: config)
         
         let checks = diagnostics.runPreFlightChecks(for: config, backend: self)
         for failed in checks where !failed.passed {
@@ -615,6 +616,28 @@ class QEMUBackendService: ObservableObject {
         
         vmStatuses[config.id] = .starting
         appendLog(for: config.id, "=== [\(config.name)] 가상머신 부팅 준비 중 ===")
+        
+        // Everything slow (process cleanup, TPM wait, driver download, wrapper build) runs off the
+        // main thread so the window stays responsive while Windows is being prepared.
+        Task { await bootVM(config, qemuExec: qemuExec) }
+    }
+    
+    /// True while a start is still wanted; stopVM flips the status to cancel a boot in progress.
+    private func isStillStarting(_ config: VMConfig) -> Bool {
+        if vmStatuses[config.id] == .starting { return true }
+        if let tpm = tpmProcesses.removeValue(forKey: config.id), tpm.isRunning {
+            tpm.terminate()
+        }
+        appendLog(for: config.id, "가상머신 시작이 취소되었습니다.")
+        return false
+    }
+    
+    private func bootVM(_ config: VMConfig, qemuExec: String) async {
+        let diskPath = config.diskImagePath
+        await Task.detached {
+            Self.killOrphanedQemu(diskPath: diskPath)
+        }.value
+        guard isStillStarting(config) else { return }
         
         do {
             try provisionVMFiles(for: config)
@@ -658,37 +681,49 @@ class QEMUBackendService: ObservableObject {
                 try tpmProc.run()
                 tpmProcesses[config.id] = tpmProc
                 startedTpmPID = tpmProc.processIdentifier
-                var waited = 0.0
-                while !FileManager.default.fileExists(atPath: config.tpmSocketPath) && waited < 2.5 {
-                    Thread.sleep(forTimeInterval: 0.08)
-                    waited += 0.08
-                }
+                let tpmSocket = config.tpmSocketPath
+                await Task.detached {
+                    var waited = 0.0
+                    while !FileManager.default.fileExists(atPath: tpmSocket) && waited < 2.5 {
+                        try? await Task.sleep(for: .milliseconds(80))
+                        waited += 0.08
+                    }
+                }.value
             } catch {
                 appendLog(for: config.id, "경고: swtpm 실행 실패 (\(error.localizedDescription))")
             }
+            guard isStillStarting(config) else { return }
         }
         
         if config.virtioIsoPath == nil || !FileManager.default.fileExists(atPath: config.virtioIsoPath ?? "") {
             let autoVirtioPath = (config.vmDirectoryPath as NSString).appendingPathComponent("virtio-win.iso")
             if !FileManager.default.fileExists(atPath: autoVirtioPath) {
-                appendLog(for: config.id, "VirtIO 드라이버 ISO 자동 다운로드 확인 중...")
-                let dlProc = Process()
-                dlProc.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
-                dlProc.arguments = [
-                    "-L", "--fail", "--retry", "2", "--connect-timeout", "10",
-                    "-o", autoVirtioPath,
-                    "https://github.com/utmapp/qemu/releases/download/v7.0.0-utm/spice-guest-tools-0.164.4.iso"
-                ]
-                try? dlProc.run()
-                dlProc.waitUntilExit()
+                appendLog(for: config.id, "VirtIO 드라이버 ISO 자동 다운로드 중...")
+                guestBridge.lastGuestStatusMessage = "Windows 드라이버를 내려받고 있습니다... (처음 한 번만)"
+                let ok = await Task.detached {
+                    Self.downloadFile(
+                        from: "https://github.com/utmapp/qemu/releases/download/v7.0.0-utm/spice-guest-tools-0.164.4.iso",
+                        to: autoVirtioPath
+                    )
+                }.value
+                appendLog(for: config.id, ok ? "VirtIO 드라이버 ISO 다운로드 완료" : "경고: VirtIO 드라이버 ISO 다운로드 실패 (드라이버 없이 부팅합니다)")
+                guard isStillStarting(config) else { return }
             }
         }
         
         var args = buildQemuArguments(for: config)
-        let hostExec = displayHostExecutable(for: qemuExec)
-        if hostExec != qemuExec, let dataDir = qemuDataDir(for: qemuExec) {
+        let host = await Task.detached {
+            Self.displayHostExecutable(for: qemuExec)
+        }.value
+        if let err = host.error {
+            diagnostics.record(vm: config, component: "Engine", severity: .warning, message: "Windows 표시용 앱 번들 생성 실패 · 기본 엔진으로 실행합니다", rawDetail: err)
+        }
+        let hostExec = host.path
+        if hostExec != qemuExec, let dataDir = Self.qemuDataDir(for: qemuExec) {
             args = ["-L", dataDir] + args
         }
+        guard isStillStarting(config) else { return }
+        
         let qemuProc = Process()
         qemuProc.executableURL = URL(fileURLWithPath: hostExec)
         qemuProc.arguments = args
@@ -778,6 +813,11 @@ class QEMUBackendService: ObservableObject {
     }
     
     func stopVM(_ config: VMConfig, force: Bool = false) {
+        if vmStatuses[config.id] == .starting && runningProcesses[config.id] == nil {
+            // Still preparing (download, TPM, wrapper): bootVM sees this and stops before launching
+            vmStatuses[config.id] = .stopped
+            return
+        }
         if force {
             appendLog(for: config.id, "강제 종료 요청...")
             if let proc = runningProcesses[config.id] {
@@ -820,11 +860,15 @@ class QEMUBackendService: ObservableObject {
         }
     }
     
+    /// virtio-balloon is unreliable with 16 KB host pages (QEMU warns on every boot on Apple Silicon),
+    /// so memory hand-back during pause is only attempted on Intel Macs.
+    nonisolated static let balloonSupported = !HostHardwareProfile.isAppleSilicon
+    
     func pauseVM(_ config: VMConfig) {
         configuredMemoryByVM[config.id] = config.memoryMB
         vmStatuses[config.id] = .paused
-        appendLog(for: config.id, "⏸ 가상머신 일시정지: CPU 동결(0%), VirtIO 메모리 반환 및 창 숨김")
-        guestBridge.lastGuestStatusMessage = "⏸ Windows가 일시정지되어 창이 닫히고 CPU(0%)와 메모리를 Mac에 반환했습니다. [▶ 재개]를 누르면 창이 즉시 다시 열립니다."
+        appendLog(for: config.id, "⏸ 가상머신 일시정지: CPU 동결(0%) 및 창 숨김")
+        guestBridge.lastGuestStatusMessage = "⏸ Windows를 일시정지했습니다. CPU 사용이 0%가 되어 Mac이 가벼워지고 배터리가 오래갑니다. [재개]를 누르면 바로 이어집니다."
         
         hideQemuWindow()
         DistributedNotificationCenter.default().postNotificationName(
@@ -837,9 +881,11 @@ class QEMUBackendService: ObservableObject {
         let minBalloonBytes: Int64 = 1024 * 1024 * 1024
         let sockPath = config.qmpSocketPath
         let vmID = config.id
-        QMPClient.executeCommands([
-            "{\"execute\":\"balloon\",\"arguments\":{\"value\":\(minBalloonBytes)}}"
-        ], socketPath: sockPath)
+        if Self.balloonSupported {
+            QMPClient.executeCommands([
+                "{\"execute\":\"balloon\",\"arguments\":{\"value\":\(minBalloonBytes)}}"
+            ], socketPath: sockPath)
+        }
         
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard let self = self, self.vmStatuses[vmID] == .paused else { return }
@@ -853,18 +899,19 @@ class QEMUBackendService: ObservableObject {
     func resumeVM(_ config: VMConfig) {
         configuredMemoryByVM[config.id] = config.memoryMB
         vmStatuses[config.id] = .running
-        appendLog(for: config.id, "▶ 가상머신 재개: CPU 가속, 메모리 복원 및 창 다시 열기 완료")
+        appendLog(for: config.id, "▶ 가상머신 재개: CPU 재가동 및 창 다시 열기 완료")
         guestBridge.lastGuestStatusMessage = "▶ Windows 창이 다시 열리며 일시정지 상태에서 즉시 복귀했습니다!"
         
         if let pid = findRunningQemuPID(for: config.id) {
             setpriority(PRIO_DARWIN_PROCESS, id_t(pid), 0)
         }
         
-        let fullBytes = Int64(config.memoryMB) * 1024 * 1024
-        QMPClient.executeCommands([
-            #"{"execute":"cont"}"#,
-            "{\"execute\":\"balloon\",\"arguments\":{\"value\":\(fullBytes)}}"
-        ], socketPath: config.qmpSocketPath)
+        var resumeCommands = [#"{"execute":"cont"}"#]
+        if Self.balloonSupported {
+            let fullBytes = Int64(config.memoryMB) * 1024 * 1024
+            resumeCommands.append("{\"execute\":\"balloon\",\"arguments\":{\"value\":\(fullBytes)}}")
+        }
+        QMPClient.executeCommands(resumeCommands, socketPath: config.qmpSocketPath)
         
         activateQemuWindow()
         DistributedNotificationCenter.default().postNotificationName(
@@ -879,7 +926,7 @@ class QEMUBackendService: ObservableObject {
         for (vmID, status) in vmStatuses where status == .running {
             let qmpSock = "/tmp/winonmac-\(vmID.uuidString.prefix(8))-qmp.sock"
             vmStatuses[vmID] = .paused
-            guestBridge.lastGuestStatusMessage = "⏸ Windows가 일시정지되어 창이 닫히고 CPU(0%)와 메모리를 Mac에 반환했습니다. [▶ 재개]를 누르면 창이 즉시 다시 열립니다."
+            guestBridge.lastGuestStatusMessage = "⏸ Windows를 일시정지했습니다. CPU 사용이 0%가 되어 Mac이 가벼워지고 배터리가 오래갑니다. [재개]를 누르면 바로 이어집니다."
             hideQemuWindow()
             DistributedNotificationCenter.default().postNotificationName(
                 NSNotification.Name("com.jjshim.WinOnMac.WindowCommand"),
@@ -887,9 +934,11 @@ class QEMUBackendService: ObservableObject {
                 userInfo: ["command": "PAUSE_VM"],
                 deliverImmediately: true
             )
-            QMPClient.executeCommands([
-                #"{"execute":"balloon","arguments":{"value":1073741824}}"#
-            ], socketPath: qmpSock)
+            if Self.balloonSupported {
+                QMPClient.executeCommands([
+                    #"{"execute":"balloon","arguments":{"value":1073741824}}"#
+                ], socketPath: qmpSock)
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                 guard let self = self, self.vmStatuses[vmID] == .paused else { return }
                 QMPClient.executeCommands([#"{"execute":"stop"}"#], socketPath: qmpSock)
@@ -908,12 +957,13 @@ class QEMUBackendService: ObservableObject {
             if let pid = findRunningQemuPID(for: vmID) {
                 setpriority(PRIO_DARWIN_PROCESS, id_t(pid), 0)
             }
-            let targetMB = configuredMemoryByVM[vmID] ?? HostHardwareProfile.recommendedMemoryMB
-            let fullBytes = Int64(targetMB) * 1024 * 1024
-            QMPClient.executeCommands([
-                #"{"execute":"cont"}"#,
-                "{\"execute\":\"balloon\",\"arguments\":{\"value\":\(fullBytes)}}"
-            ], socketPath: qmpSock)
+            var resumeCommands = [#"{"execute":"cont"}"#]
+            if Self.balloonSupported {
+                let targetMB = configuredMemoryByVM[vmID] ?? HostHardwareProfile.recommendedMemoryMB
+                let fullBytes = Int64(targetMB) * 1024 * 1024
+                resumeCommands.append("{\"execute\":\"balloon\",\"arguments\":{\"value\":\(fullBytes)}}")
+            }
+            QMPClient.executeCommands(resumeCommands, socketPath: qmpSock)
         }
         activateQemuWindow()
         DistributedNotificationCenter.default().postNotificationName(
@@ -951,13 +1001,38 @@ class QEMUBackendService: ObservableObject {
         QMPClient.executeCommands([#"{"execute":"system_powerdown"}"#], socketPath: socketPath)
     }
     
-    func cleanupOrphanedQemu(for config: VMConfig) {
+    nonisolated static func killOrphanedQemu(diskPath: String) {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
-        task.arguments = ["-f", config.diskImagePath]
+        task.arguments = ["-f", diskPath]
         try? task.run()
         task.waitUntilExit()
-        Thread.sleep(forTimeInterval: 0.25)
+        if task.terminationStatus == 0 {
+            // Something was killed; give it a moment to release the disk image lock
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+    }
+    
+    /// Downloads to a temporary file first so an interrupted download never looks like a finished ISO.
+    nonisolated static func downloadFile(from url: String, to destination: String) -> Bool {
+        let partial = destination + ".part"
+        try? FileManager.default.removeItem(atPath: partial)
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
+        proc.arguments = ["-L", "--fail", "--retry", "2", "--connect-timeout", "10", "-o", partial, url]
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+            guard proc.terminationStatus == 0 else {
+                try? FileManager.default.removeItem(atPath: partial)
+                return false
+            }
+            try FileManager.default.moveItem(atPath: partial, toPath: destination)
+            return true
+        } catch {
+            try? FileManager.default.removeItem(atPath: partial)
+            return false
+        }
     }
     
     // MARK: - Lightweight Process Monitor & Native Window Bridge
@@ -1108,55 +1183,70 @@ class QEMUBackendService: ObservableObject {
         guard FileManager.default.fileExists(atPath: path),
               let attrs = try? FileManager.default.attributesOfItem(atPath: path),
               let modDate = attrs[.modificationDate] as? Date else {
-            return "저장된 스냅샷 없음 · APFS 무용량(Zero-Copy) 기술로 추가 용량 없이 0.01초 만에 현재 상태를 백업합니다"
+            return "Windows를 끈 상태에서 저장하면 문제가 생겼을 때 이 시점으로 되돌릴 수 있습니다"
         }
         let df = DateFormatter()
         df.dateFormat = "yyyy-MM-dd HH:mm"
-        return "최근 스냅샷: \(df.string(from: modDate)) 저장됨 · 언제든 이 시점으로 즉시 복원할 수 있습니다"
+        return "\(df.string(from: modDate)) 저장됨 · 저장 칸은 1개이며 새로 저장하면 덮어씁니다"
+    }
+    
+    /// Snapshots and restores copy the raw disk files, which is only consistent while QEMU is not running.
+    func isVMOff(_ config: VMConfig) -> Bool {
+        let status = vmStatuses[config.id] ?? .stopped
+        return status == .stopped || status == .error
+    }
+    
+    /// APFS clone (`cp -c`) into a temporary file, then an atomic swap into place: the destination is
+    /// never deleted before a complete copy exists. Falls back to a regular copy off APFS.
+    nonisolated private static func cloneAndSwap(from source: String, to destination: String) throws {
+        let fm = FileManager.default
+        let temp = destination + ".tmp-\(UUID().uuidString.prefix(8))"
+        defer { try? fm.removeItem(atPath: temp) }
+        
+        let cp = Process()
+        cp.executableURL = URL(fileURLWithPath: "/bin/cp")
+        cp.arguments = ["-c", source, temp]
+        try cp.run()
+        cp.waitUntilExit()
+        if cp.terminationStatus != 0 {
+            try? fm.removeItem(atPath: temp)
+            try fm.copyItem(atPath: source, toPath: temp)
+        }
+        try fm.setAttributes([.modificationDate: Date()], ofItemAtPath: temp)
+        
+        if fm.fileExists(atPath: destination) {
+            _ = try fm.replaceItemAt(URL(fileURLWithPath: destination), withItemAt: URL(fileURLWithPath: temp))
+        } else {
+            try fm.moveItem(atPath: temp, toPath: destination)
+        }
     }
     
     func createAPFSSnapshot(for config: VMConfig, completion: @escaping @MainActor @Sendable (String) -> Void) {
+        guard isVMOff(config) else {
+            completion("스냅샷은 Windows를 종료한 뒤에 저장할 수 있습니다. 켜진 상태에서는 디스크 내용이 완전히 기록되지 않아 복원 시 문제가 생길 수 있습니다.")
+            return
+        }
         let srcDisk = config.diskImagePath
         let dstDisk = snapshotDiskPath(for: config)
         let srcNvram = config.nvramPath
         let dstNvram = (config.vmDirectoryPath as NSString).appendingPathComponent("nvram.snapshot.fd")
-        let wasRunning = (vmStatuses[config.id] == .running)
-        let sockPath = config.qmpSocketPath
         let service = self
         
-        if wasRunning {
-            QMPClient.executeCommands([#"{"execute":"stop"}"#], socketPath: sockPath)
-        }
-        
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + (wasRunning ? 0.08 : 0.0)) {
-            try? FileManager.default.removeItem(atPath: dstDisk)
-            try? FileManager.default.removeItem(atPath: dstNvram)
-            
-            let p1 = Process()
-            p1.executableURL = URL(fileURLWithPath: "/bin/cp")
-            p1.arguments = ["-c", srcDisk, dstDisk]
-            try? p1.run()
-            p1.waitUntilExit()
-            
-            if p1.terminationStatus != 0 {
-                try? FileManager.default.copyItem(atPath: srcDisk, toPath: dstDisk)
+        Task.detached(priority: .userInitiated) {
+            var failure: String?
+            do {
+                try Self.cloneAndSwap(from: srcDisk, to: dstDisk)
+                if FileManager.default.fileExists(atPath: srcNvram) {
+                    try Self.cloneAndSwap(from: srcNvram, to: dstNvram)
+                }
+            } catch {
+                failure = error.localizedDescription
             }
-            if FileManager.default.fileExists(atPath: srcNvram) {
-                let p2 = Process()
-                p2.executableURL = URL(fileURLWithPath: "/bin/cp")
-                p2.arguments = ["-c", srcNvram, dstNvram]
-                try? p2.run()
-                p2.waitUntilExit()
-            }
-            
-            if wasRunning {
-                QMPClient.executeCommands([#"{"execute":"cont"}"#], socketPath: sockPath)
-            }
-            
-            Task { @MainActor in
-                let msg = "APFS 무용량 스냅샷이 0.01초 만에 저장되었습니다. 언제든 이 시점으로 되돌릴 수 있습니다."
+            let failureMessage = failure
+            await MainActor.run {
+                let msg = failureMessage.map { "스냅샷 저장 실패: \($0)" } ?? "스냅샷을 저장했습니다. 언제든 이 시점으로 되돌릴 수 있습니다."
                 service.guestBridge.lastGuestStatusMessage = msg
-                service.diagnostics.record(vm: config, component: "Snapshot", severity: .info, message: msg)
+                service.diagnostics.record(vm: config, component: "Snapshot", severity: failureMessage == nil ? .info : .error, message: msg)
                 completion(msg)
             }
         }
@@ -1169,40 +1259,30 @@ class QEMUBackendService: ObservableObject {
         let dstNvram = config.nvramPath
         
         guard FileManager.default.fileExists(atPath: srcSnap) else {
-            completion("저장된 스냅샷이 없습니다. 먼저 [스냅샷 저장]을 눌러 체크포인트를 생성해 주세요.")
+            completion("저장된 스냅샷이 없습니다. 먼저 [지금 저장]을 눌러 주세요.")
             return
         }
-        
-        let wasActive = (vmStatuses[config.id] == .running || vmStatuses[config.id] == .paused)
-        if wasActive {
-            stopVM(config, force: true)
+        guard isVMOff(config) else {
+            completion("복원은 Windows를 종료한 뒤에 할 수 있습니다.")
+            return
         }
         let service = self
         
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + (wasActive ? 0.8 : 0.05)) {
-            try? FileManager.default.removeItem(atPath: dstDisk)
-            let p1 = Process()
-            p1.executableURL = URL(fileURLWithPath: "/bin/cp")
-            p1.arguments = ["-c", srcSnap, dstDisk]
-            try? p1.run()
-            p1.waitUntilExit()
-            
-            if FileManager.default.fileExists(atPath: srcNvramSnap) {
-                try? FileManager.default.removeItem(atPath: dstNvram)
-                let p2 = Process()
-                p2.executableURL = URL(fileURLWithPath: "/bin/cp")
-                p2.arguments = ["-c", srcNvramSnap, dstNvram]
-                try? p2.run()
-                p2.waitUntilExit()
-            }
-            
-            Task { @MainActor in
-                if wasActive {
-                    service.startVM(config)
+        Task.detached(priority: .userInitiated) {
+            var failure: String?
+            do {
+                try Self.cloneAndSwap(from: srcSnap, to: dstDisk)
+                if FileManager.default.fileExists(atPath: srcNvramSnap) {
+                    try Self.cloneAndSwap(from: srcNvramSnap, to: dstNvram)
                 }
-                let msg = "저장된 스냅샷 시점으로 Windows 디스크를 즉시 복원했습니다."
+            } catch {
+                failure = error.localizedDescription
+            }
+            let failureMessage = failure
+            await MainActor.run {
+                let msg = failureMessage.map { "복원 실패 (현재 디스크는 그대로입니다): \($0)" } ?? "스냅샷 시점으로 Windows 디스크를 복원했습니다."
                 service.guestBridge.lastGuestStatusMessage = msg
-                service.diagnostics.record(vm: config, component: "Snapshot", severity: .info, message: msg)
+                service.diagnostics.record(vm: config, component: "Snapshot", severity: failureMessage == nil ? .info : .error, message: msg)
                 completion(msg)
             }
         }
