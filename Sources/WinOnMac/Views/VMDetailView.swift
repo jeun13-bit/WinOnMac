@@ -613,6 +613,8 @@ struct VMDetailView: View {
         } label: {
             Label("설정", systemImage: "slider.horizontal.3")
         }
+        // Text only: the two toolbar menus line up on one baseline instead of icons of uneven height
+        .labelStyle(.titleOnly)
         .help("가상머신 설정 및 진단 도구")
     }
     
