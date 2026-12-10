@@ -466,8 +466,35 @@ static NSEvent *winOnMac_remapCommandToControl(NSEvent *event) {
     return mapped ?: event;
 }
 
+// QEMU maps the mouse from the event's window coordinates and assumes its view starts at the window
+// origin. With full-screen black bars the view is offset, so shift mouse events into the view's space.
+static NSEvent *winOnMac_letterboxAdjusted(NSEvent *event) {
+    switch (event.type) {
+        case NSEventTypeMouseMoved: case NSEventTypeLeftMouseDown: case NSEventTypeLeftMouseUp:
+        case NSEventTypeLeftMouseDragged: case NSEventTypeRightMouseDown: case NSEventTypeRightMouseUp:
+        case NSEventTypeRightMouseDragged: case NSEventTypeOtherMouseDown: case NSEventTypeOtherMouseUp:
+        case NSEventTypeOtherMouseDragged: break;
+        default: return event;
+    }
+    NSWindow *win = event.window;
+    NSView *container = win.contentView;
+    if (!win || ![container.identifier isEqualToString:@"WinOnMacLetterbox"]) return event;
+    NSView *guestView = container.subviews.firstObject;
+    NSPoint origin = guestView.frame.origin;
+    if (origin.x == 0 && origin.y == 0) return event;
+    NSSize size = guestView.frame.size;
+    NSPoint p = event.locationInWindow;
+    p.x = MIN(MAX(p.x - origin.x, 0), size.width - 1);
+    p.y = MIN(MAX(p.y - origin.y, 0), size.height - 1);
+    NSEvent *adjusted = [NSEvent mouseEventWithType:event.type location:p modifierFlags:event.modifierFlags
+                                          timestamp:event.timestamp windowNumber:event.windowNumber context:nil
+                                        eventNumber:event.eventNumber clickCount:event.clickCount pressure:event.pressure];
+    return adjusted ?: event;
+}
+
 static void winOnMac_sendEvent(id self, SEL _cmd, NSEvent *event) {
     if (!winOnMac_originalSendEvent) return;
+    event = winOnMac_letterboxAdjusted(event);
     // Control-Command-F is the macOS full-screen shortcut. Plain Command-F can't be used any more
     // because Command is sent to Windows as Control, so this one is handled here and never forwarded.
     if ((event.type == NSEventTypeKeyDown || event.type == NSEventTypeKeyUp) && event.keyCode == 3 /* F */) {
