@@ -341,6 +341,9 @@ static BOOL winOnMac_windowShouldClose(id self, SEL _cmd, id sender) {
         if (![container.identifier isEqualToString:@"WinOnMacLetterbox"]) return;
         NSView *guestView = container.subviews.firstObject;
         NSRect bounds = container.bounds;
+        // QEMU keeps the view's bounds in guest pixels and maps the mouse through them. A frame change
+        // rescales the bounds, so put the guest size back afterwards.
+        NSSize guestPixels = guestView.bounds.size;
         if ((win.styleMask & NSWindowStyleMaskFullScreen) && guestAspect.width > 0 && guestAspect.height > 0) {
             CGFloat k = MIN(bounds.size.width / guestAspect.width, bounds.size.height / guestAspect.height);
             CGFloat w = round(guestAspect.width * k), h = round(guestAspect.height * k);
@@ -348,6 +351,8 @@ static BOOL winOnMac_windowShouldClose(id self, SEL _cmd, id sender) {
         } else {
             guestView.frame = bounds;
         }
+        if (guestPixels.width >= 1 && guestPixels.height >= 1) [guestView setBoundsSize:guestPixels];
+        if ([guestView respondsToSelector:@selector(updateBounds)]) [guestView performSelector:@selector(updateBounds)];
     };
     [[NSNotificationCenter defaultCenter] addObserverForName:NSWindowWillEnterFullScreenNotification
                                                       object:win
