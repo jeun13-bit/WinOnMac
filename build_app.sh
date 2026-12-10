@@ -22,6 +22,7 @@ if [ -f "Sources/Bridge/WinOnMacBridge.m" ]; then
         -framework Cocoa "Sources/Bridge/WinOnMacBridge.m" \
         -o "${APP_BUNDLE}/Contents/Resources/libWinOnMacBridge.dylib"
     codesign --force --sign - "${APP_BUNDLE}/Contents/Resources/libWinOnMacBridge.dylib"
+cp Icon/VMIcon.png "${APP_BUNDLE}/Contents/Resources/VMIcon.png"
 fi
 
 # SwiftUI Text and String(localized:) look strings up in Bundle.main, so the compiled

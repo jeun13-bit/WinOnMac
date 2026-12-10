@@ -131,14 +131,23 @@ struct WindowsGlyph: View {
 
 /// Small rounded app-style tile with the Windows glyph, used in the sidebar
 struct VMTileIcon: View {
+    /// Glass apple artwork shipped in Contents/Resources (falls back to the drawn glyph)
+    static let artwork: NSImage? = Bundle.main.url(forResource: "VMIcon", withExtension: "png").flatMap { NSImage(contentsOf: $0) }
     var isLive: Bool
     var size: CGFloat = 28
     
     var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-            .fill(isLive ? ObsidianTheme.heroLive : ObsidianTheme.heroIdle)
-            .overlay(WindowsGlyph(size: size * 0.46))
+        Group {
+            if let image = Self.artwork {
+                Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
+            } else {
+                RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+                    .fill(isLive ? ObsidianTheme.heroLive : ObsidianTheme.heroIdle)
+                    .overlay(WindowsGlyph(size: size * 0.46))
+            }
+        }
             .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
             .shadow(color: .black.opacity(0.12), radius: 1, y: 0.5)
     }
 }
