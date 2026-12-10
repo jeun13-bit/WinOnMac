@@ -332,6 +332,22 @@ static BOOL winOnMac_windowShouldClose(id self, SEL _cmd, id sender) {
     @try {
         [win addTitlebarAccessoryViewController:acc];
     } @catch (NSException *e) {}
+
+    // QEMU resizes the window itself whenever Windows changes mode (boot screens are 640-800 px wide),
+    // which bypasses contentMinSize. Scale it back up, keeping the guest's aspect ratio for the mouse.
+    [[NSNotificationCenter defaultCenter] addObserverForName:NSWindowDidResizeNotification
+                                                      object:win
+                                                       queue:[NSOperationQueue mainQueue]
+                                                  usingBlock:^(NSNotification *note) {
+        static BOOL adjusting = NO;
+        if (adjusting || (win.styleMask & NSWindowStyleMaskFullScreen)) return;
+        NSSize current = win.contentLayoutRect.size;
+        if (current.width >= minContentWidth || current.width < 1) return;
+        adjusting = YES;
+        CGFloat k = minContentWidth / current.width;
+        [win setContentSize:NSMakeSize(minContentWidth, round(current.height * k))];
+        adjusting = NO;
+    }];
 }
 
 - (void)handleDistributedCommand:(NSNotification *)note {
