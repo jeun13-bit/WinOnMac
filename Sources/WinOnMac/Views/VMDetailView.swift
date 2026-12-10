@@ -228,7 +228,7 @@ struct VMDetailView: View {
         VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top) {
                     HStack(spacing: 12) {
-                        WindowsGlyph(size: 22, color: .white.opacity(0.95))
+                        VMTileIcon(isLive: true, size: 40)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(vm.name)
                                 .font(.system(size: 19, weight: .semibold))
