@@ -1,15 +1,18 @@
 import Foundation
 import AppKit
 
-/// A file the user sent to Windows. The guest agent downloads it from /file/<token>.
+/// A file moving between Mac and Windows. Outgoing: the guest agent downloads it from /file/<token>.
+/// Incoming: Windows uploads it to /upload/<name> and it lands in the Mac's Downloads folder.
 struct FileTransfer: Identifiable, Equatable {
     enum State: Equatable { case waiting, sending, done, failed(String) }
     let id: String
-    let name: String
+    var name: String
     let size: Int64
     var sent: Int64 = 0
     var state: State = .waiting
     var handedOutAt: Date?
+    var incoming = false
+    var savedURL: URL?
 }
 
 /// Files offered to the guest, readable from the socket threads without hopping to the main actor.
@@ -37,7 +40,7 @@ final class GuestBridgeServer: ObservableObject {
     
     /// Bumped whenever the agent script gains a command. Older agents ask for an update on their next poll;
     /// agents from before versioning (no `v=`) never receive files, because they would drop the command.
-    nonisolated static let agentVersion = 4
+    nonisolated static let agentVersion = 5
     /// Handed to our QEMU process at launch; file drops from its window carry it back. Any other
     /// process on this Mac could post the same notification, so drops without it are ignored.
     nonisolated static let dropToken: String = {
@@ -241,8 +244,10 @@ final class GuestBridgeServer: ObservableObject {
                 request.append(contentsOf: chunk[0..<n])
                 if request.firstRange(of: terminator) != nil { break }
             }
+            // Decode only the headers: an upload's body (binary) may already be in the buffer
+            let headerBytes = request.firstRange(of: terminator).map { request[..<$0.lowerBound] } ?? request[...]
             guard !request.isEmpty,
-                  let reqStr = String(bytes: request, encoding: .utf8),
+                  let reqStr = String(bytes: headerBytes, encoding: .utf8),
                   let firstLine = reqStr.components(separatedBy: "\r\n").first else {
                 close(clientFD)
                 return
@@ -250,6 +255,14 @@ final class GuestBridgeServer: ObservableObject {
             let parts = firstLine.components(separatedBy: " ")
             let path = parts.count > 1 ? parts[1] : "/"
             
+            if path.hasPrefix("/upload/") {
+                // Windows -> Mac: stream the body straight to disk on this socket thread
+                let headerEnd = request.firstRange(of: terminator).map { $0.upperBound } ?? request.count
+                let alreadyRead = Array(request[headerEnd...])
+                self?.receiveUpload(path: path, headers: reqStr, leftover: alreadyRead, from: clientFD)
+                close(clientFD)
+                return
+            }
             if path.hasPrefix("/file/") {
                 // Large files: stream from this socket thread, never through the main actor
                 let token = String(path.dropFirst("/file/".count))
@@ -443,6 +456,117 @@ final class GuestBridgeServer: ObservableObject {
         change(&transfers[i])
     }
     
+    // MARK: - Windows -> Mac uploads
+    
+    /// File names from Windows: base64url in the path. Path separators and leading dots are removed
+    /// so a name can never point outside Downloads.
+    nonisolated static func uploadFileName(fromPath path: String) -> String? {
+        guard let encoded = path.dropFirst("/upload/".count).split(separator: "?").first else { return nil }
+        var b64 = encoded.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while b64.count % 4 != 0 { b64 += "=" }
+        guard let data = Data(base64Encoded: b64), var name = String(data: data, encoding: .utf8) else { return nil }
+        name = name.components(separatedBy: CharacterSet(charactersIn: "/\\:\0")).joined(separator: "_")
+        while name.hasPrefix(".") { name.removeFirst() }
+        name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? "file" : String(name.prefix(240))
+    }
+    
+    /// "name.ext", then "name (2).ext", ... so nothing in Downloads is overwritten
+    nonisolated static func uniqueURL(in dir: URL, name: String) -> URL {
+        let fm = FileManager.default
+        var url = dir.appendingPathComponent(name)
+        let stem = (name as NSString).deletingPathExtension
+        let ext = (name as NSString).pathExtension
+        var i = 2
+        while fm.fileExists(atPath: url.path) {
+            url = dir.appendingPathComponent(ext.isEmpty ? "\(stem) (\(i))" : "\(stem) (\(i)).\(ext)")
+            i += 1
+        }
+        return url
+    }
+    
+    nonisolated private func receiveUpload(path: String, headers: String, leftover: [UInt8], from fd: Int32) {
+        func respond(_ status: String, _ body: String) {
+            let resp = "HTTP/1.1 \(status)\r\nContent-Type: text/plain\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+            _ = Self.writeAll(fd, Data(resp.utf8))
+        }
+        let lengthLine = headers.components(separatedBy: "\r\n").first { $0.lowercased().hasPrefix("content-length:") }
+        guard let name = Self.uploadFileName(fromPath: path),
+              let total = lengthLine.flatMap({ Int64($0.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)) }),
+              total >= 0 else {
+            respond("400 Bad Request", "BAD")
+            return
+        }
+        // Uploads can pause while Windows reads a slow disk; allow longer gaps than for polls
+        var timeout = timeval(tv_sec: 60, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        
+        let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+        let token = UUID().uuidString
+        let part = downloads.appendingPathComponent(".WinOnMac-\(token.prefix(8)).part")
+        Task { @MainActor [weak self] in
+            self?.transfers.append(FileTransfer(id: token, name: name, size: total, state: .sending, incoming: true))
+        }
+        guard FileManager.default.createFile(atPath: part.path, contents: nil),
+              let out = try? FileHandle(forWritingTo: part) else {
+            respond("500 Internal Server Error", "DISK")
+            Task { @MainActor [weak self] in self?.updateTransfer(token) { $0.state = .failed(String(localized: "Mac의 다운로드 폴더에 쓸 수 없습니다")) } }
+            return
+        }
+        var received: Int64 = 0
+        var ok = true
+        if !leftover.isEmpty {
+            let first = leftover.prefix(Int(min(Int64(leftover.count), total)))
+            do { try out.write(contentsOf: Data(first)) } catch { ok = false }
+            received += Int64(first.count)
+        }
+        var buf = [UInt8](repeating: 0, count: 1 << 20)
+        var lastReport = Date.distantPast
+        while ok && received < total {
+            let want = Int(min(Int64(buf.count), total - received))
+            let n = read(fd, &buf, want)
+            if n < 0 && errno == EINTR { continue }
+            if n <= 0 { ok = false; break }
+            do { try out.write(contentsOf: Data(buf[0..<n])) } catch { ok = false; break }
+            received += Int64(n)
+            if Date().timeIntervalSince(lastReport) > 0.25 {
+                lastReport = Date()
+                let sofar = received
+                Task { @MainActor [weak self] in self?.updateTransfer(token) { $0.sent = sofar } }
+            }
+        }
+        try? out.close()
+        guard ok, received == total else {
+            try? FileManager.default.removeItem(at: part)
+            respond("500 Internal Server Error", "INCOMPLETE")
+            Task { @MainActor [weak self] in
+                self?.updateTransfer(token) { $0.state = .failed(String(localized: "전송이 중간에 끊겼습니다")) }
+            }
+            return
+        }
+        let dest = Self.uniqueURL(in: downloads, name: name)
+        do {
+            try FileManager.default.moveItem(at: part, to: dest)
+        } catch {
+            try? FileManager.default.removeItem(at: part)
+            respond("500 Internal Server Error", "MOVE")
+            Task { @MainActor [weak self] in self?.updateTransfer(token) { $0.state = .failed(String(localized: "Mac의 다운로드 폴더에 쓸 수 없습니다")) } }
+            return
+        }
+        respond("200 OK", "OK")
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.updateTransfer(token) {
+                $0.sent = total
+                $0.state = .done
+                $0.name = dest.lastPathComponent
+                $0.savedURL = dest
+            }
+            self.lastGuestStatusMessage = String(localized: "'\(dest.lastPathComponent)'을(를) Mac의 다운로드 폴더에 저장했습니다.")
+            NSWorkspace.shared.activateFileViewerSelecting([dest])
+        }
+    }
+    
     nonisolated private func serveFile(token: String, to fd: Int32) {
         guard let file = ServedFiles.shared.get(token) else {
             _ = Self.writeAll(fd, Data("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8))
@@ -576,6 +700,53 @@ final class GuestBridgeServer: ObservableObject {
         try { Invoke-RestMethod -Uri "$base/file-done/$t`?ok=$ok" -TimeoutSec 10 | Out-Null; break } catch { Start-Sleep -Seconds 2 }
     }
     '@
+
+    # Windows -> Mac: files dropped on the "Send to Mac" desktop icon (or Send to > Mac) are uploaded
+    # to the Mac's Downloads folder. Folders are zipped first.
+    $SendToMac = @'
+    param([Parameter(ValueFromRemainingArguments = $true)] [string[]] $Paths)
+    $ErrorActionPreference = 'Continue'
+    Add-Type -AssemblyName System.Windows.Forms
+    $curl = Join-Path $env:SystemRoot 'System32\\curl.exe'
+    $failed = @()
+    foreach ($p in $Paths) {
+        if (-not (Test-Path -LiteralPath $p)) { continue }
+        $item = Get-Item -LiteralPath $p
+        $file = $item.FullName
+        $name = $item.Name
+        $temp = $null
+        if ($item.PSIsContainer) {
+            $temp = Join-Path $env:TEMP ("WinOnMac-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + ".zip")
+            Compress-Archive -LiteralPath $file -DestinationPath $temp -Force
+            $file = $temp
+            $name = $item.Name + ".zip"
+        }
+        $enc = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($name)).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+        $out = & $curl -sS -f -H "Expect:" -H "Content-Type: application/octet-stream" -T $file "http://10.0.2.2:18991/upload/$enc" 2>&1
+        if ($LASTEXITCODE -ne 0) { $failed += $name }
+        if ($temp) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
+    }
+    if ($failed.Count -gt 0) {
+        [System.Windows.Forms.MessageBox]::Show("Could not send to Mac:`n" + ($failed -join "`n"), "WinOnMac") | Out-Null
+    }
+    '@
+    try {
+        $sendScript = "$env:PUBLIC\\WinOnMac_SendToMac.ps1"
+        Set-Content -LiteralPath $sendScript -Value $SendToMac -Encoding UTF8
+        $shell = New-Object -ComObject WScript.Shell
+        $targets = @(
+            (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Send to Mac.lnk'),
+            (Join-Path ([Environment]::GetFolderPath('SendTo')) 'Mac (WinOnMac).lnk')
+        )
+        foreach ($lnkPath in $targets) {
+            $lnk = $shell.CreateShortcut($lnkPath)
+            $lnk.TargetPath = "$env:SystemRoot\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+            $lnk.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$sendScript`""
+            $lnk.IconLocation = "$env:SystemRoot\\System32\\imageres.dll,-1024"
+            $lnk.Description = "Send files to the Mac's Downloads folder"
+            $lnk.Save()
+        }
+    } catch {}
 
     while ($true) {
         try {

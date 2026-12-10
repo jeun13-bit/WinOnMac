@@ -932,7 +932,7 @@ struct FileTransferList: View {
         if !bridge.transfers.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    SectionHeader(title: String(localized: "Windows로 보내는 파일"))
+                    SectionHeader(title: String(localized: "파일 전송"))
                     Spacer()
                     if bridge.transfers.contains(where: { $0.state != .waiting && $0.state != .sending }) {
                         Button("완료 항목 지우기") { bridge.clearFinishedTransfers() }
@@ -1002,7 +1002,7 @@ struct FileTransferList: View {
         case .sending:
             let sent = ByteCountFormatter.string(fromByteCount: t.sent, countStyle: .file)
             return t.sent >= t.size && t.size > 0 ? String(localized: "저장 중...") : "\(sent) / \(total)"
-        case .done: return String(localized: "바탕화면에 저장됨")
+        case .done: return t.incoming ? String(localized: "Mac 다운로드 폴더에 저장됨") : String(localized: "바탕화면에 저장됨")
         case .failed(let why): return why
         }
     }
@@ -1010,7 +1010,7 @@ struct FileTransferList: View {
     private func icon(_ s: FileTransfer.State) -> String {
         switch s {
         case .waiting: return "clock"
-        case .sending: return "arrow.up.circle"
+        case .sending: return "arrow.left.arrow.right.circle"
         case .done: return "checkmark.circle.fill"
         case .failed: return "exclamationmark.triangle.fill"
         }
