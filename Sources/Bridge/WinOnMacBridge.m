@@ -333,6 +333,52 @@ static BOOL winOnMac_windowShouldClose(id self, SEL _cmd, id sender) {
         [win addTitlebarAccessoryViewController:acc];
     } @catch (NSException *e) {}
 
+    // Full screen keeps Windows' aspect ratio: the Mac screen is 16:10 while Windows usually runs 16:9,
+    // and stretching distorts everything. QEMU's view goes into a black container and is sized to fit.
+    __block NSSize guestAspect = win.contentAspectRatio;
+    void (^layoutGuestView)(void) = ^{
+        NSView *container = win.contentView;
+        if (![container.identifier isEqualToString:@"WinOnMacLetterbox"]) return;
+        NSView *guestView = container.subviews.firstObject;
+        NSRect bounds = container.bounds;
+        if ((win.styleMask & NSWindowStyleMaskFullScreen) && guestAspect.width > 0 && guestAspect.height > 0) {
+            CGFloat k = MIN(bounds.size.width / guestAspect.width, bounds.size.height / guestAspect.height);
+            CGFloat w = round(guestAspect.width * k), h = round(guestAspect.height * k);
+            guestView.frame = NSMakeRect(round((bounds.size.width - w) / 2), round((bounds.size.height - h) / 2), w, h);
+        } else {
+            guestView.frame = bounds;
+        }
+    };
+    [[NSNotificationCenter defaultCenter] addObserverForName:NSWindowWillEnterFullScreenNotification
+                                                      object:win
+                                                       queue:[NSOperationQueue mainQueue]
+                                                  usingBlock:^(NSNotification *note) {
+        NSSize a = win.contentAspectRatio;
+        if (a.width >= 1 && a.height >= 1) guestAspect = a;
+        else guestAspect = win.contentLayoutRect.size;
+        NSView *current = win.contentView;
+        if (![current.identifier isEqualToString:@"WinOnMacLetterbox"]) {
+            NSResponder *focus = win.firstResponder;
+            [current retain];
+            NSView *container = [[NSView alloc] initWithFrame:current.frame];
+            container.identifier = @"WinOnMacLetterbox";
+            container.wantsLayer = YES;
+            container.layer.backgroundColor = NSColor.blackColor.CGColor;
+            container.autoresizesSubviews = NO;
+            win.contentView = container;
+            current.autoresizingMask = NSViewNotSizable;
+            [container addSubview:current];
+            [current release];
+            [container release];
+            [win makeFirstResponder:(focus && focus != win) ? focus : current];
+        }
+    }];
+    for (NSNotificationName name in @[NSWindowDidEnterFullScreenNotification, NSWindowDidExitFullScreenNotification]) {
+        [[NSNotificationCenter defaultCenter] addObserverForName:name object:win queue:[NSOperationQueue mainQueue]
+                                                      usingBlock:^(NSNotification *note) { layoutGuestView(); }];
+    }
+    layoutGuestView = [layoutGuestView copy];
+
     // QEMU resizes the window itself whenever Windows changes mode (boot screens are 640-800 px wide),
     // which bypasses contentMinSize. Scale it back up, keeping the guest's aspect ratio for the mouse.
     [[NSNotificationCenter defaultCenter] addObserverForName:NSWindowDidResizeNotification
@@ -340,6 +386,7 @@ static BOOL winOnMac_windowShouldClose(id self, SEL _cmd, id sender) {
                                                        queue:[NSOperationQueue mainQueue]
                                                   usingBlock:^(NSNotification *note) {
         static BOOL adjusting = NO;
+        layoutGuestView();
         if (adjusting || (win.styleMask & NSWindowStyleMaskFullScreen)) return;
         NSSize current = win.contentLayoutRect.size;
         if (current.width >= minContentWidth || current.width < 1) return;
